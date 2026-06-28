@@ -1,0 +1,186 @@
+version: "3.9"
+
+services:
+
+  # ─── MongoDB ────────────────────────────────────────────────────────────────
+  mongo:
+    image: mongo:7
+    container_name: autoops-mongo
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+    networks:
+      - autoops-net
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  # ─── ChromaDB ───────────────────────────────────────────────────────────────
+  chromadb:
+    image: chromadb/chroma:0.5.0
+    container_name: autoops-chromadb
+    restart: unless-stopped
+    ports:
+      - "8001:8000"
+    volumes:
+      - chroma_data:/chroma/chroma
+    networks:
+      - autoops-net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/heartbeat"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  # ─── Ollama (Local LLM) ─────────────────────────────────────────────────────
+  ollama:
+    image: ollama/ollama:latest
+    container_name: autoops-ollama
+    restart: unless-stopped
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    networks:
+      - autoops-net
+    # Pull required models on first start
+    entrypoint: ["/bin/sh", "-c"]
+    command: >
+      "ollama serve &
+      echo 'Waiting for Ollama to start...' &&
+      sleep 8 &&
+      ollama pull llama3.2:3b &&
+      ollama pull nomic-embed-text &&
+      echo 'Models ready!' &&
+      wait"
+    # Use GPU if available (RTX 3050 support)
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:11434/api/tags"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 120s  # Models can take a while to download
+
+  # ─── AI Service (Python FastAPI + LangGraph) ────────────────────────────────
+  ai-service:
+    build:
+      context: ./ai-service
+      dockerfile: Dockerfile
+    container_name: autoops-ai-service
+    restart: on-failure:5
+    ports:
+      - "8000:8000"
+    env_file: .env
+    environment:
+      - OLLAMA_BASE_URL=http://ollama:11434
+      - CHROMA_HOST=chromadb
+      - CHROMA_PORT=8000
+      - GATEWAY_SERVICE_URL=http://gateway-service:3000
+      - DOCKER_HOST=tcp://host.docker.internal:2375
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      mongo:
+        condition: service_healthy
+      chromadb:
+        condition: service_healthy
+    networks:
+      - autoops-net
+    volumes:
+      - ./ai-service:/app
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # ─── Gateway Service (Node.js + Express + Socket.IO) ────────────────────────
+  gateway-service:
+    build:
+      context: ./gateway-service
+      dockerfile: Dockerfile
+    container_name: autoops-gateway
+    restart: on-failure:5
+    ports:
+      - "3000:3000"
+    env_file: .env
+    environment:
+      - MONGO_URI=mongodb://mongo:27017/autoops
+      - AI_SERVICE_URL=http://ai-service:8000
+      - DOCKER_HOST=tcp://host.docker.internal:2375
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      mongo:
+        condition: service_healthy
+      ai-service:
+        condition: service_healthy
+    networks:
+      - autoops-net
+    volumes:
+      - ./gateway-service:/app
+      - /app/node_modules
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  # ─── Client (React + Vite) ──────────────────────────────────────────────────
+  client:
+    build:
+      context: ./client
+      dockerfile: Dockerfile
+    container_name: autoops-client
+    restart: unless-stopped
+    ports:
+      - "5173:5173"
+    environment:
+      - VITE_GATEWAY_URL=http://localhost:3000
+    depends_on:
+      gateway-service:
+        condition: service_healthy
+    networks:
+      - autoops-net
+    volumes:
+      - ./client:/app
+      - /app/node_modules
+
+  # ─── Crashy Demo App (the victim container AutoOps watches) ─────────────────
+  crashy-demo:
+    build:
+      context: ./targets/crashy-app
+      dockerfile: Dockerfile
+    container_name: crashy-demo
+    restart: "no"
+    ports:
+      - "4000:4000"
+    environment:
+      - PORT=4000
+      - CRASH_MODE=none
+    networks:
+      - autoops-net
+
+networks:
+  autoops-net:
+    driver: bridge
+
+volumes:
+  mongo_data:
+  chroma_data:
+  ollama_data:

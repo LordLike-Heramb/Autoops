@@ -1,0 +1,21 @@
+{
+  "name": "autoops",
+  "version": "1.0.0",
+  "description": "AutoOps \u2014 Self-Healing DevOps Infrastructure with Context-Aware AI Agents",
+  "scripts": {
+    "menu": "node menu.js",
+    "start": "docker-compose up --build -d",
+    "stop": "docker-compose down",
+    "restart": "docker-compose down && docker-compose up --build -d",
+    "logs": "docker-compose logs -f",
+    "reset": "docker restart crashy-demo",
+    "status": "docker-compose ps",
+    "demo": "node demo.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "socket.io-client": "^4.7.5"
+  }
+}

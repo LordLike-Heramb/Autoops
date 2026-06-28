@@ -1,0 +1,15 @@
+version: "3.9"
+
+# Start the target app: docker-compose up -d
+# Then run a crash script from scripts/ folder
+
+services:
+  crashy-app:
+    build: .
+    container_name: crashy-demo
+    ports:
+      - "4000:4000"
+    environment:
+      - PORT=4000
+      - CRASH_MODE=none
+    restart: "no"  # Don't auto-restart — let AutoOps handle it
