@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Volume2, VolumeX } from "lucide-react";
 import { setSoundEnabled, isSoundEnabled } from "../../lib/sounds";
+import { Button } from "./button";
 
 export function SoundToggle() {
   const [on, setOn] = useState(isSoundEnabled());
@@ -12,16 +13,14 @@ export function SoundToggle() {
   }
 
   return (
-    <button
+    <Button
+      variant="ghost"
+      size="iconSm"
       onClick={toggle}
       title={on ? "Mute sound alerts" : "Enable sound alerts"}
-      className={`p-1.5 rounded-lg transition-colors ${
-        on
-          ? "text-brand-400 hover:bg-brand-600/10"
-          : "text-white/20 hover:text-white/40 hover:bg-white/[0.06]"
-      }`}
+      className={on ? "text-primary hover:text-primary" : "text-muted-foreground hover:text-foreground"}
     >
-      {on ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
-    </button>
+      {on ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+    </Button>
   );
 }

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { X, Brain, CheckCircle, Circle, Loader2 } from "lucide-react";
+import { X, Brain, CheckCircle2, Circle, Loader2 } from "lucide-react";
 import { useSocket } from "../../hooks/useSocket";
+import { Button } from "../ui/button";
+import { ScrollArea } from "../ui/scroll-area";
 
 const STATES = [
   { key: "INGESTING",          label: "Ingesting logs" },
@@ -54,37 +56,37 @@ export function ReasoningPanel({ incidentId, containerName, onClose }) {
   }, [reasoningText]);
 
   return (
-    <div className="flex flex-col h-full bg-surface-100 border-l border-white/[0.06] animate-slide-in">
+    <div className="flex flex-col h-full bg-card border-l border-border shadow-xl animate-slide-in">
       {/* Header */}
-      <div className="flex items-center justify-between px-4 py-4 border-b border-white/[0.06] flex-shrink-0">
+      <div className="flex items-center justify-between px-4 py-3.5 border-b border-border flex-shrink-0">
         <div className="flex items-center gap-2">
-          <Brain className="w-4 h-4 text-brand-400" />
+          <Brain className="w-4 h-4 text-primary" />
           <div>
-            <div className="text-sm font-medium text-white">Agent Reasoning</div>
-            <div className="text-[11px] text-white/40">{containerName}</div>
+            <div className="text-sm font-semibold tracking-tight text-foreground">Agent Reasoning</div>
+            <div className="text-[11px] text-muted-foreground font-mono">{containerName}</div>
           </div>
         </div>
-        <button onClick={onClose} className="text-white/30 hover:text-white/60 transition-colors">
+        <Button variant="ghost" size="iconSm" onClick={onClose} className="text-muted-foreground hover:text-foreground">
           <X className="w-4 h-4" />
-        </button>
+        </Button>
       </div>
 
       {/* State stepper */}
-      <div className="px-4 py-4 border-b border-white/[0.06] flex-shrink-0">
+      <div className="px-4 py-3.5 border-b border-border/80 flex-shrink-0 bg-secondary/15">
         <div className="space-y-2">
           {STATES.map((step) => {
             const s = stepStatus(step.key, currentState);
             return (
               <div key={step.key} className="flex items-center gap-2.5">
                 <div className="flex-shrink-0">
-                  {s === "done"    && <CheckCircle className="w-4 h-4 text-green-400" />}
-                  {s === "active"  && <Loader2 className="w-4 h-4 text-brand-400 animate-spin" />}
-                  {s === "pending" && <Circle className="w-4 h-4 text-white/15" />}
+                  {s === "done"    && <CheckCircle2 className="w-4 h-4 text-emerald-400" />}
+                  {s === "active"  && <Loader2 className="w-4 h-4 text-primary animate-spin" />}
+                  {s === "pending" && <Circle className="w-4 h-4 text-muted-foreground/30" />}
                 </div>
                 <span className={`text-xs transition-colors ${
-                  s === "active"  ? "text-white font-medium" :
-                  s === "done"    ? "text-white/50" :
-                                    "text-white/20"
+                  s === "active"  ? "text-foreground font-semibold" :
+                  s === "done"    ? "text-muted-foreground" :
+                                    "text-muted-foreground/40"
                 }`}>
                   {step.label}
                 </span>
@@ -93,9 +95,8 @@ export function ReasoningPanel({ incidentId, containerName, onClose }) {
           })}
         </div>
 
-        {/* Current message */}
         {stateMessage && (
-          <div className="mt-3 px-2.5 py-2 bg-white/[0.04] rounded-lg text-[11px] text-white/50 leading-relaxed">
+          <div className="mt-2.5 p-2 bg-secondary/50 rounded-md text-[11px] text-foreground/80 leading-relaxed border border-border/60">
             {stateMessage}
           </div>
         )}
@@ -103,26 +104,26 @@ export function ReasoningPanel({ incidentId, containerName, onClose }) {
 
       {/* Live reasoning stream */}
       <div className="flex-1 overflow-hidden flex flex-col">
-        <div className="px-4 pt-3 pb-1 flex-shrink-0">
-          <span className="text-[10px] font-medium text-white/30 uppercase tracking-widest">
-            AI Thinking
+        <div className="px-4 pt-2.5 pb-1 flex-shrink-0">
+          <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
+            AI Thought Stream
           </span>
         </div>
         <div
           ref={textRef}
-          className="flex-1 overflow-y-auto px-4 pb-4"
+          className="flex-1 overflow-y-auto px-4 pb-4 font-mono text-xs leading-relaxed"
         >
           {reasoningText ? (
-            <pre className="text-[12px] text-white/60 font-mono whitespace-pre-wrap leading-relaxed">
+            <pre className="text-foreground/80 whitespace-pre-wrap">
               {reasoningText}
               {!isDone && !isError && (
-                <span className="inline-block w-1.5 h-3.5 bg-brand-400 animate-pulse ml-0.5 align-middle" />
+                <span className="inline-block w-1.5 h-3.5 bg-primary animate-pulse ml-0.5 align-middle" />
               )}
             </pre>
           ) : (
-            <div className="flex items-center gap-2 text-[12px] text-white/25 mt-2">
-              <Loader2 className="w-3 h-3 animate-spin" />
-              Waiting for AI response...
+            <div className="flex items-center gap-2 text-muted-foreground mt-2">
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              Awaiting model output...
             </div>
           )}
         </div>
@@ -130,10 +131,10 @@ export function ReasoningPanel({ incidentId, containerName, onClose }) {
 
       {/* Footer status */}
       {(isDone || isError) && (
-        <div className={`px-4 py-3 border-t border-white/[0.06] text-xs font-medium flex-shrink-0 ${
-          isDone  ? "text-green-400" : "text-red-400"
+        <div className={`px-4 py-3 border-t border-border text-xs font-semibold flex-shrink-0 ${
+          isDone ? "text-emerald-400 bg-emerald-500/10" : "text-rose-400 bg-rose-500/10"
         }`}>
-          {isDone  ? "✅ Container healed successfully" : "❌ Healing failed — check incident details"}
+          {isDone ? "✅ Remediation verified healthy" : "❌ Remediation failed"}
         </div>
       )}
     </div>

@@ -1,48 +1,51 @@
+import { Skeleton } from "./skeleton";
+import { Card } from "./card";
+
 export function ContainerCardSkeleton() {
   return (
-    <div className="card p-4 animate-pulse">
-      <div className="flex items-center justify-between mb-3">
+    <Card className="p-4 space-y-4">
+      <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <div className="w-2 h-2 rounded-full bg-white/10" />
-          <div className="h-3.5 w-28 bg-white/10 rounded" />
+          <Skeleton className="h-2.5 w-2.5 rounded-full" />
+          <Skeleton className="h-4 w-28" />
         </div>
-        <div className="h-5 w-16 bg-white/10 rounded-full" />
+        <Skeleton className="h-5 w-16 rounded-full" />
       </div>
-      <div className="h-2.5 w-40 bg-white/[0.06] rounded mb-4" />
-      <div className="space-y-3">
-        <div>
-          <div className="flex justify-between mb-1.5">
-            <div className="h-2.5 w-8 bg-white/[0.06] rounded" />
-            <div className="h-2.5 w-8 bg-white/[0.06] rounded" />
+      <Skeleton className="h-3 w-40" />
+      <div className="space-y-3 pt-1">
+        <div className="space-y-1.5">
+          <div className="flex justify-between">
+            <Skeleton className="h-3 w-10" />
+            <Skeleton className="h-3 w-8" />
           </div>
-          <div className="h-1 bg-white/[0.06] rounded-full" />
+          <Skeleton className="h-8 w-full rounded" />
         </div>
-        <div>
-          <div className="flex justify-between mb-1.5">
-            <div className="h-2.5 w-12 bg-white/[0.06] rounded" />
-            <div className="h-2.5 w-16 bg-white/[0.06] rounded" />
+        <div className="space-y-1.5">
+          <div className="flex justify-between">
+            <Skeleton className="h-3 w-12" />
+            <Skeleton className="h-3 w-12" />
           </div>
-          <div className="h-1 bg-white/[0.06] rounded-full" />
+          <Skeleton className="h-8 w-full rounded" />
         </div>
       </div>
-      <div className="flex justify-between mt-3 pt-3 border-t border-white/[0.04]">
-        <div className="h-2.5 w-20 bg-white/[0.06] rounded" />
-        <div className="h-2.5 w-16 bg-white/[0.06] rounded" />
+      <div className="flex justify-between pt-3 border-t border-border/60">
+        <Skeleton className="h-3 w-20" />
+        <Skeleton className="h-3 w-16" />
       </div>
-    </div>
+    </Card>
   );
 }
 
 export function TableRowSkeleton() {
   return (
-    <tr className="border-b border-white/[0.04] animate-pulse">
+    <tr className="border-b border-border/60">
       {[28, 16, 20, 16, 16, 24].map((w, i) => (
-        <td key={i} className="px-6 py-3.5">
-          <div className={`h-3 w-${w} bg-white/[0.06] rounded`} />
+        <td key={i} className="px-6 py-4">
+          <Skeleton className={`h-4 w-${w}`} />
         </td>
       ))}
-      <td className="px-6 py-3.5">
-        <div className="w-3.5 h-3.5 bg-white/[0.06] rounded" />
+      <td className="px-6 py-4">
+        <Skeleton className="w-4 h-4 rounded" />
       </td>
     </tr>
   );

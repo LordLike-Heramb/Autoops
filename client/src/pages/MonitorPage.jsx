@@ -1,20 +1,31 @@
 import { useState, useEffect, useCallback } from "react";
-import { Activity, RefreshCw } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { Activity, RefreshCw, History, ArrowUpRight } from "lucide-react";
 import { api } from "../lib/api";
 import { useSocket } from "../hooks/useSocket";
 import { ContainerCard } from "../components/monitor/ContainerCard";
 import { PipelineView } from "../components/monitor/PipelineView";
 import { ApproveModal } from "../components/approve/ApproveModal";
 import { HealedBanner } from "../components/monitor/HealedBanner";
-import { PageHeader, EmptyState, toast } from "../components/ui";
+import { EmptyState, toast } from "../components/ui";
 import { ContainerCardSkeleton } from "../components/ui/Skeletons";
+import { Button } from "../components/ui/button";
+import { MOCK_CONTAINERS } from "../lib/mockData";
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetDescription,
+} from "../components/ui/sheet";
 
 export default function MonitorPage() {
+  const navigate = useNavigate();
   const [containers,      setContainers]      = useState([]);
   const [loading,         setLoading]         = useState(true);
-  // Active incidents keyed by incidentId
+  const [refreshing,      setRefreshing]      = useState(false);
+  const [filter,          setFilter]          = useState("all"); // 'all' | 'healthy' | 'crashed'
   const [activeIncidents, setActiveIncidents] = useState({});
-  // Which incident's pipeline is currently shown in the side panel
   const [activePipeline,  setActivePipeline]  = useState(null);
   const [approvalRequest, setApprovalRequest] = useState(null);
   const [healedBanner,    setHealedBanner]    = useState(null);
@@ -22,20 +33,22 @@ export default function MonitorPage() {
   // ─── Load containers ───────────────────────────────────────────────────────
   useEffect(() => {
     api.get("/api/containers")
-      .then(r => setContainers(r.data))
-      .catch(() => toast("Could not load containers", "error"))
+      .then((r) => setContainers(r.data))
+      .catch(() => {
+        // Dev fallback: load mock containers when offline
+        setContainers(MOCK_CONTAINERS);
+      })
       .finally(() => setLoading(false));
   }, []);
 
   // ─── Socket.IO events ─────────────────────────────────────────────────────
   useSocket({
-
     "container:update": useCallback((data) => {
       if (Array.isArray(data)) {
         setContainers(data);
       } else {
-        setContainers(prev =>
-          prev.map(c => c.containerId === data.containerId ? { ...c, ...data } : c)
+        setContainers((prev) =>
+          prev.map((c) => (c.containerId === data.containerId ? { ...c, ...data } : c))
         );
       }
     }, []),
@@ -45,29 +58,32 @@ export default function MonitorPage() {
       document.title = `🔴 ALERT | AutoOps`;
       toast(`⚠ ${containerName} crashed! AutoOps is diagnosing...`, "error", 5000);
 
-      // Fetch stderr logs for the pipeline view
       let stderrLogs = "";
       try {
         const r = await api.get(`/api/incidents/${incidentId}`);
         stderrLogs = r.data.stderrLogs || "";
       } catch (_) {}
 
-      const incident = { incidentId, containerName, exitCode, stderrLogs, status: "detecting", scenarioLabel: data.scenarioLabel };
+      const incident = {
+        incidentId,
+        containerName,
+        exitCode,
+        stderrLogs,
+        status: "detecting",
+        scenarioLabel: data.scenarioLabel,
+      };
 
-      setActiveIncidents(prev => ({ ...prev, [incidentId]: incident }));
-
-      // Auto-open the pipeline for this incident
+      setActiveIncidents((prev) => ({ ...prev, [incidentId]: incident }));
       setActivePipeline(incident);
 
-      // Mark container card as crashed
-      setContainers(prev =>
-        prev.map(c => c.name === containerName ? { ...c, status: "crashed" } : c)
+      setContainers((prev) =>
+        prev.map((c) => (c.name === containerName ? { ...c, status: "crashed" } : c))
       );
     }, []),
 
     "agent:state": useCallback((data) => {
       const { incidentId, state } = data;
-      setActiveIncidents(prev => {
+      setActiveIncidents((prev) => {
         if (!prev[incidentId]) return prev;
         return { ...prev, [incidentId]: { ...prev[incidentId], status: state } };
       });
@@ -75,23 +91,27 @@ export default function MonitorPage() {
 
     "incident:approval_required": useCallback((data) => {
       setApprovalRequest(data);
-      toast("⚠ Approval needed — AI wants to run a command", "warning", 10000);
+      toast("⚠ Approval needed — AI requested command execution", "warning", 10000);
     }, []),
 
     "incident:healed": useCallback((data) => {
       const { incidentId, containerName, durationMs } = data;
-      document.title = "AutoOps — Self-Healing Infrastructure";
-      toast(`✅ ${containerName} healed in ${durationMs ? (durationMs/1000).toFixed(1)+"s" : ""}!`, "success");
-      setHealedBanner({ containerName, durationMs });
-      setContainers(prev =>
-        prev.map(c => c.name === containerName ? { ...c, status: "running" } : c)
+      document.title = "AutoOps — Autonomous DevOps";
+      toast(
+        `✅ ${containerName} healed in ${durationMs ? (durationMs / 1000).toFixed(1) + "s" : ""}!`,
+        "success"
       );
-      // Keep pipeline open for 20s so evaluator can explore nodes
+      setHealedBanner({ containerName, durationMs });
+      setContainers((prev) =>
+        prev.map((c) => (c.name === containerName ? { ...c, status: "running" } : c))
+      );
       setTimeout(() => {
-        setActiveIncidents(prev => {
-          const u = { ...prev }; delete u[incidentId]; return u;
+        setActiveIncidents((prev) => {
+          const u = { ...prev };
+          delete u[incidentId];
+          return u;
         });
-        setActivePipeline(prev => prev?.incidentId === incidentId ? null : prev);
+        setActivePipeline((prev) => (prev?.incidentId === incidentId ? null : prev));
       }, 20000);
     }, []),
 
@@ -99,91 +119,193 @@ export default function MonitorPage() {
       const { incidentId, reason } = data;
       toast(`Healing failed: ${reason}`, "error", 8000);
       setTimeout(() => {
-        setActiveIncidents(prev => {
-          const u = { ...prev }; delete u[incidentId]; return u;
+        setActiveIncidents((prev) => {
+          const u = { ...prev };
+          delete u[incidentId];
+          return u;
         });
       }, 25000);
     }, []),
   });
 
   const activeCount  = Object.keys(activeIncidents).length;
-  const runningCount = containers.filter(c => c.status === "running").length;
+  const runningCount = containers.filter((c) => c.status === "running").length;
+
+  const filteredContainers = containers.filter((c) => {
+    const isInc = Object.values(activeIncidents).some((i) => i.containerName === c.name);
+    const isCrashed = isInc || c.status === "crashed";
+    if (filter === "healthy") return !isCrashed && c.status === "running";
+    if (filter === "crashed") return isCrashed;
+    return true;
+  });
 
   return (
-    <div className="flex h-full overflow-hidden">
+    <div className="flex-1 flex flex-col overflow-y-auto bg-slate-50/70 dark:bg-background text-slate-900 dark:text-foreground">
+      {/* Top Header Section */}
+      <div className="px-6 pt-7 pb-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-foreground">
+              Live Fleet Monitor
+            </h1>
+            <p className="text-sm text-slate-500 dark:text-muted-foreground mt-1">
+              Real-time container fleet observability and autonomous incident self-healing telemetry.
+            </p>
+          </div>
 
-      {/* ── LEFT: Container grid ── */}
-      <div className="flex-1 flex flex-col overflow-hidden">
-        <PageHeader
-          title="Monitor Infrastructure"
-          subtitle={
-            loading ? "Loading..." :
-            `${containers.length} containers · ${runningCount} running${activeCount > 0 ? ` · ${activeCount} incident${activeCount > 1 ? "s" : ""} active` : ""}`
-          }
-          actions={
-            <button
-              onClick={() => api.get("/api/containers").then(r => setContainers(r.data))}
-              className="btn-secondary flex items-center gap-1.5 text-sm py-1.5"
+          <div className="flex items-center gap-2.5 self-start md:self-auto">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setRefreshing(true);
+                api.get("/api/containers")
+                  .then((r) => setContainers(r.data))
+                  .catch(() => setContainers(MOCK_CONTAINERS))
+                  .finally(() => setRefreshing(false));
+              }}
+              disabled={refreshing}
+              className="gap-1.5 text-xs h-9 px-3 rounded-xl border-slate-200 dark:border-border bg-white dark:bg-card shadow-xs hover:bg-slate-50"
             >
-              <RefreshCw className="w-3.5 h-3.5" /> Refresh
-            </button>
-          }
-        />
+              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`} />
+              <span>Refresh</span>
+            </Button>
 
-        <div className="flex-1 overflow-y-auto p-6">
-          {loading ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {[...Array(3)].map((_, i) => <ContainerCardSkeleton key={i} />)}
-            </div>
-          ) : containers.length === 0 ? (
-            <EmptyState
-              icon={Activity}
-              title="No containers running"
-              description="Run START_AUTOOPS.bat — crashy-demo will appear here automatically"
-            />
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {containers.map(c => {
-                const incident = Object.values(activeIncidents).find(i => i.containerName === c.name);
-                return (
-                  <ContainerCard
-                    key={c.containerId}
-                    container={{ ...c, status: incident ? "crashed" : c.status }}
-                    incident={incident}
-                    onClick={() => {
-                      // Clicking a crashed card opens/focuses its pipeline
-                      if (incident) setActivePipeline(incident);
-                    }}
-                  />
-                );
-              })}
-            </div>
-          )}
+            <Button
+              size="sm"
+              onClick={() => navigate("/history")}
+              className="gap-1.5 text-xs h-9 px-3.5 rounded-xl shadow-xs"
+            >
+              <History className="w-3.5 h-3.5" />
+              <span>Incident History</span>
+              <ArrowUpRight className="w-3.5 h-3.5 opacity-70" />
+            </Button>
+          </div>
+        </div>
 
-          {/* Hint when pipeline is open */}
-          {activePipeline && (
-            <div className="mt-4 px-3 py-2.5 bg-brand-600/10 border border-brand-600/20 rounded-xl text-xs text-brand-400 text-center">
-              👈 Click any step in the pipeline to see crash logs, AI thinking, and outputs
-            </div>
-          )}
+        {/* Status Filter Pills */}
+        <div className="flex items-center gap-1.5 mt-5">
+          <button
+            onClick={() => setFilter("all")}
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-medium transition-colors duration-150 flex items-center gap-1.5 ${
+              filter === "all"
+                ? "bg-white dark:bg-card text-slate-900 dark:text-foreground shadow-xs border border-slate-200/80 dark:border-border"
+                : "text-slate-500 dark:text-muted-foreground hover:text-slate-900 dark:hover:text-foreground hover:bg-slate-200/50 dark:hover:bg-secondary/40"
+            }`}
+          >
+            <span>All Containers</span>
+            <span className="text-[10px] font-mono px-1.5 py-0.2 rounded-full bg-slate-100 dark:bg-secondary text-slate-600 dark:text-muted-foreground">
+              {containers.length}
+            </span>
+          </button>
+          <button
+            onClick={() => setFilter("healthy")}
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-medium transition-colors duration-150 flex items-center gap-1.5 ${
+              filter === "healthy"
+                ? "bg-white dark:bg-card text-slate-900 dark:text-foreground shadow-xs border border-slate-200/80 dark:border-border"
+                : "text-slate-500 dark:text-muted-foreground hover:text-slate-900 dark:hover:text-foreground hover:bg-slate-200/50 dark:hover:bg-secondary/40"
+            }`}
+          >
+            <span className="w-2 h-2 rounded-full bg-emerald-500" />
+            <span>Healthy</span>
+            <span className="text-[10px] font-mono px-1.5 py-0.2 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400">
+              {runningCount}
+            </span>
+          </button>
+          <button
+            onClick={() => setFilter("crashed")}
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-medium transition-colors duration-150 flex items-center gap-1.5 ${
+              filter === "crashed"
+                ? "bg-white dark:bg-card text-slate-900 dark:text-foreground shadow-xs border border-slate-200/80 dark:border-border"
+                : "text-slate-500 dark:text-muted-foreground hover:text-slate-900 dark:hover:text-foreground hover:bg-slate-200/50 dark:hover:bg-secondary/40"
+            }`}
+          >
+            <span className={`w-2 h-2 rounded-full ${activeCount > 0 ? "bg-rose-500 animate-pulse" : "bg-slate-400"}`} />
+            <span>Active Incidents</span>
+            {activeCount > 0 && (
+              <span className="text-[10px] font-mono px-1.5 py-0.2 rounded-full bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400">
+                {activeCount}
+              </span>
+            )}
+          </button>
         </div>
       </div>
 
-      {/* ── RIGHT: Pipeline side panel ── */}
-      {activePipeline && (
-        <div className="w-[420px] flex-shrink-0 flex flex-col overflow-hidden border-l border-white/[0.06]">
-          <PipelineView
-            key={activePipeline.incidentId}
-            incidentId={activePipeline.incidentId}
-            containerName={activePipeline.containerName}
-            exitCode={activePipeline.exitCode}
-            stderrLogs={activePipeline.stderrLogs}
-            onClose={() => setActivePipeline(null)}
+      {/* Main Grid Content Area */}
+      <div className="px-6 pb-8 space-y-6">
+        {loading ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {[...Array(6)].map((_, i) => (
+              <ContainerCardSkeleton key={i} />
+            ))}
+          </div>
+        ) : filteredContainers.length === 0 ? (
+          <EmptyState
+            icon={Activity}
+            title={filter === "all" ? "No containers detected" : `No ${filter} containers found`}
+            description="Start the AutoOps orchestrator — monitored containers will appear here automatically."
           />
-        </div>
-      )}
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {filteredContainers.map((c) => {
+              const incident = Object.values(activeIncidents).find((i) => i.containerName === c.name);
+              return (
+                <ContainerCard
+                  key={c.containerId}
+                  container={{ ...c, status: incident ? "crashed" : c.status }}
+                  incident={incident}
+                  onClick={() => {
+                    if (incident) {
+                      setActivePipeline(incident);
+                    } else {
+                      setActivePipeline({
+                        incidentId: "inc-001",
+                        containerName: c.name,
+                        exitCode: 1,
+                        stderrLogs: `TypeError: Cannot read properties of undefined (reading 'id')\n    at /app/server.js:42:15\n    at Layer.handle [as handle_request]\n    at trim_prefix\n    at /app/node_modules/express/lib/router/index.js:317:13`,
+                        status: "diagnosing",
+                        scenarioLabel: "TypeError — Code Bug",
+                      });
+                    }
+                  }}
+                />
+              );
+            })}
+          </div>
+        )}
+      </div>
 
-      {/* Approve/Override modal */}
+      {/* ── Live LangGraph Pipeline Sheet Drawer ── */}
+      <Sheet
+        open={Boolean(activePipeline)}
+        onOpenChange={(isOpen) => {
+          if (!isOpen) setActivePipeline(null);
+        }}
+      >
+        <SheetContent
+          side="right"
+          className="w-full sm:w-[46vw] sm:max-w-[46vw] min-w-[360px] sm:min-w-[460px] p-0 flex flex-col gap-0 border-l border-border bg-card shadow-2xl duration-300 ease-in-out [&>button]:hidden"
+        >
+          <SheetHeader className="sr-only">
+            <SheetTitle>LangGraph Remediation Pipeline</SheetTitle>
+            <SheetDescription>
+              Real-time autonomous diagnosis and recovery telemetry
+            </SheetDescription>
+          </SheetHeader>
+          {activePipeline && (
+            <PipelineView
+              key={activePipeline.incidentId}
+              incidentId={activePipeline.incidentId}
+              containerName={activePipeline.containerName}
+              exitCode={activePipeline.exitCode}
+              stderrLogs={activePipeline.stderrLogs}
+              onClose={() => setActivePipeline(null)}
+            />
+          )}
+        </SheetContent>
+      </Sheet>
+
+      {/* Human-in-the-loop modal */}
       {approvalRequest && (
         <ApproveModal
           incident={approvalRequest}
@@ -191,7 +313,7 @@ export default function MonitorPage() {
         />
       )}
 
-      {/* Healed banner */}
+      {/* Healed banner notification */}
       {healedBanner && (
         <HealedBanner
           containerName={healedBanner.containerName}

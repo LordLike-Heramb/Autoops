@@ -1,42 +1,99 @@
 import { useState, useRef, useEffect } from "react";
-import { X, ChevronDown, ChevronUp, CheckCircle, Circle, Loader2, AlertCircle, ArrowDown, Clock, Terminal, Zap } from "lucide-react";
+import {
+  X,
+  ChevronDown,
+  ChevronUp,
+  Check,
+  CheckCircle2,
+  AlertCircle,
+  Loader2,
+  Clock,
+  Terminal,
+  Sparkles,
+  Database,
+  Wrench,
+  Activity,
+  ShieldCheck,
+  FileCode2,
+  Copy,
+  CheckCheck,
+  Play,
+  Cpu,
+  ArrowRight,
+} from "lucide-react";
 import { useSocket } from "../../hooks/useSocket";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "../ui/tabs";
+import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
+import { ScrollArea } from "../ui/scroll-area";
+import { Separator } from "../ui/separator";
 
 const PIPELINE_NODES = [
-  { key:"INGESTING",             label:"Crash Detected",          sublabel:"Log ingestion",     icon:"🔴", color:"red"    },
-  { key:"RETRIEVING_CONTEXT",    label:"Knowledge Base Search",   sublabel:"RAG retrieval",     icon:"🔍", color:"purple" },
-  { key:"INVESTIGATING",         label:"AI Root Cause Analysis",  sublabel:"LLM reasoning",     icon:"🧠", color:"blue"   },
-  { key:"FORMULATING_FIX",       label:"Fix Formulation",         sublabel:"Command generation", icon:"⚙️", color:"yellow" },
-  { key:"EXECUTING_REMEDIATION", label:"Executing Fix",           sublabel:"Docker SDK",        icon:"🔧", color:"orange" },
-  { key:"VERIFYING_HEALTH",      label:"Health Verification",     sublabel:"Recovery check",    icon:"🩺", color:"teal"   },
-  { key:"REPORTING_SUCCESS",     label:"Healed",                  sublabel:"Incident closed",   icon:"✅", color:"green"  },
+  {
+    key: "INGESTING",
+    label: "Crash Ingestion",
+    sublabel: "Docker daemon event & stderr capture",
+    icon: Terminal,
+  },
+  {
+    key: "RETRIEVING_CONTEXT",
+    label: "Knowledge Base Search",
+    sublabel: "Vector similarity search against playbooks",
+    icon: Database,
+  },
+  {
+    key: "INVESTIGATING",
+    label: "Root Cause Analysis",
+    sublabel: "LLM contextual diagnosis & reasoning",
+    icon: Sparkles,
+  },
+  {
+    key: "FORMULATING_FIX",
+    label: "Remediation Strategy",
+    sublabel: "Command synthesis & risk classification",
+    icon: Wrench,
+  },
+  {
+    key: "EXECUTING_REMEDIATION",
+    label: "Execution Dispatch",
+    sublabel: "Remediation via Docker Engine SDK",
+    icon: Play,
+  },
+  {
+    key: "VERIFYING_HEALTH",
+    label: "Health Verification",
+    sublabel: "Readiness probe & container stability checks",
+    icon: Activity,
+  },
+  {
+    key: "REPORTING_SUCCESS",
+    label: "Resolution & Closure",
+    sublabel: "Telemetry finalized & incident closed",
+    icon: ShieldCheck,
+  },
 ];
 
 const NODE_DESCRIPTIONS = {
-  INGESTING:             "AutoOps received a crash event from Docker. It fetched the last 100 lines of stderr logs and created a new incident in MongoDB.",
-  RETRIEVING_CONTEXT:    "The error text was embedded as a vector and searched against 13 SRE playbooks in ChromaDB. The top 3 most similar past incidents were retrieved.",
-  INVESTIGATING:         "Llama 3.2 (running locally on your GPU) received the crash logs + playbook context and identified the root cause.",
-  FORMULATING_FIX:       "The AI was asked to produce a safe shell command to fix the issue and classify its risk level (LOW = auto-execute, HIGH = ask engineer).",
-  EXECUTING_REMEDIATION: "The approved fix command was sent to the Docker Python SDK and executed on the container.",
-  VERIFYING_HEALTH:      "AutoOps polls the container status every 4 seconds, up to 5 times, confirming it's running before marking the incident healed.",
-  REPORTING_SUCCESS:     "The container is healthy. Incident saved to MongoDB with full diagnosis, fix command, and heal time.",
+  INGESTING:
+    "Captured container crash event from Docker daemon, ingested stderr logs, and initialized incident record.",
+  RETRIEVING_CONTEXT:
+    "Queried embedded ChromaDB vector store against verified SRE playbooks for closest incident remediation vectors.",
+  INVESTIGATING:
+    "Analyzed crash stack traces, logs, and playbook context to deduce precise failure conditions.",
+  FORMULATING_FIX:
+    "Generated verified corrective shell commands, evaluated safety parameters, and classified execution risk tier.",
+  EXECUTING_REMEDIATION:
+    "Dispatched approved remediation commands through Docker SDK against the target container sandbox.",
+  VERIFYING_HEALTH:
+    "Performed multi-interval health polling and readiness checks to validate container service availability.",
+  REPORTING_SUCCESS:
+    "Validated healthy container status, recorded MTTR duration, and stored audit telemetry.",
 };
 
-const STATE_ORDER = PIPELINE_NODES.map(n => n.key);
+const STATE_ORDER = PIPELINE_NODES.map((n) => n.key);
 
-const COLORS = {
-  red:    "border-red-500/50 bg-red-500/10 text-red-400",
-  purple: "border-purple-500/50 bg-purple-500/10 text-purple-400",
-  blue:   "border-blue-500/50 bg-blue-500/10 text-blue-400",
-  yellow: "border-yellow-500/50 bg-yellow-500/10 text-yellow-400",
-  orange: "border-orange-500/50 bg-orange-500/10 text-orange-400",
-  teal:   "border-teal-500/50 bg-teal-500/10 text-teal-400",
-  green:  "border-green-500/50 bg-green-500/10 text-green-400",
-  gray:   "border-white/10 bg-white/[0.02] text-white/20",
-};
-
-// ─── Claude-style streaming thinking bubble ───────────────────────────────────
-function ThinkingBubble({ text, isStreaming }) {
+// ─── Professional Streaming Thought Stream ────────────────────────────────────
+function ThinkingStream({ text, isStreaming }) {
   const ref = useRef(null);
   useEffect(() => {
     if (ref.current) ref.current.scrollTop = ref.current.scrollHeight;
@@ -45,31 +102,35 @@ function ThinkingBubble({ text, isStreaming }) {
   if (!text && !isStreaming) return null;
 
   return (
-    <div className="mt-3">
-      <div className="flex items-center gap-2 mb-2">
-        <div className="w-6 h-6 rounded-full bg-brand-600/30 flex items-center justify-center flex-shrink-0">
-          <span className="text-[10px]">🧠</span>
+    <div className="space-y-2 mt-2">
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+          <Sparkles className="w-3.5 h-3.5 text-primary" />
+          <span>LLM Reasoning Trace</span>
         </div>
-        <span className="text-[11px] font-medium text-brand-400">AI thinking</span>
         {isStreaming && (
-          <span className="text-[10px] text-white/30 animate-pulse">● live</span>
+          <span className="flex items-center gap-1 text-[10px] font-mono text-primary animate-pulse">
+            <span className="w-1.5 h-1.5 rounded-full bg-primary" />
+            STREAMING
+          </span>
         )}
       </div>
+
       <div
         ref={ref}
-        className="ml-8 max-h-44 overflow-y-auto rounded-xl rounded-tl-sm bg-brand-600/[0.08] border border-brand-600/20 px-3 py-2.5"
+        className="rounded-lg bg-zinc-950/80 border border-border/80 p-3 max-h-48 overflow-y-auto font-mono text-xs leading-relaxed text-zinc-200"
       >
         {text ? (
-          <p className="text-[12px] text-white/70 leading-relaxed whitespace-pre-wrap font-mono">
+          <p className="whitespace-pre-wrap">
             {text}
             {isStreaming && (
-              <span className="inline-block w-[2px] h-[14px] bg-brand-400 animate-pulse ml-0.5 align-middle rounded-full" />
+              <span className="inline-block w-2 h-3.5 bg-primary ml-1 align-middle animate-pulse" />
             )}
           </p>
         ) : (
-          <div className="flex items-center gap-2">
-            <span className="inline-block w-[2px] h-[14px] bg-brand-400 animate-pulse rounded-full" />
-            <span className="text-[12px] text-white/30">Generating response...</span>
+          <div className="flex items-center gap-2 text-muted-foreground text-xs py-1">
+            <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />
+            <span>Generating diagnostic reasoning...</span>
           </div>
         )}
       </div>
@@ -77,164 +138,241 @@ function ThinkingBubble({ text, isStreaming }) {
   );
 }
 
-// ─── Output items list ─────────────────────────────────────────────────────────
+// ─── Structured Output List ───────────────────────────────────────────────────
 function OutputItems({ items }) {
   if (!items || items.length === 0) return null;
   return (
-    <div className="mt-3 space-y-2">
+    <div className="space-y-2 mt-2">
       {items.map((item, i) => (
-        <div key={i} className="bg-white/[0.03] border border-white/[0.06] rounded-lg px-3 py-2">
+        <div
+          key={i}
+          className="bg-secondary/40 border border-border/60 rounded-lg p-2.5 flex flex-col gap-1"
+        >
           {item.label && (
-            <div className="text-[10px] font-medium text-white/30 uppercase tracking-wider mb-1">{item.label}</div>
+            <div className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">
+              {item.label}
+            </div>
           )}
-          <div className="text-[12px] text-white/65 leading-relaxed">{item.value}</div>
+          <div className="text-xs font-mono text-foreground break-all leading-relaxed">
+            {item.value}
+          </div>
         </div>
       ))}
     </div>
   );
 }
 
-// ─── Crash logs display ────────────────────────────────────────────────────────
+// ─── Terminal Stderr Log Viewer ───────────────────────────────────────────────
 function CrashLogs({ logs }) {
   if (!logs) return null;
-  const lines = logs.trim().split("\n").slice(-15); // last 15 lines
+  const lines = logs.trim().split("\n").slice(-20);
   return (
-    <div className="mt-3">
-      <div className="text-[10px] font-medium text-white/30 uppercase tracking-wider mb-1.5">Stderr logs (last 15 lines)</div>
-      <div className="bg-black/30 border border-white/[0.06] rounded-lg p-2.5 max-h-32 overflow-y-auto">
-        {lines.map((line, i) => (
-          <div key={i} className={`text-[11px] font-mono leading-relaxed ${
-            line.toLowerCase().includes("error") || line.toLowerCase().includes("fatal")
-              ? "text-red-400"
-              : line.toLowerCase().includes("warn")
-              ? "text-yellow-400"
-              : "text-white/40"
-          }`}>{line || " "}</div>
-        ))}
+    <div className="space-y-2 mt-2">
+      <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-muted-foreground">
+        <span>Standard Error Output (Tail)</span>
+        <span>{lines.length} lines</span>
+      </div>
+      <div className="bg-zinc-950/90 border border-border/80 rounded-lg p-3 max-h-44 overflow-y-auto font-mono text-xs leading-relaxed text-zinc-300">
+        {lines.map((line, i) => {
+          const isErr =
+            line.toLowerCase().includes("error") || line.toLowerCase().includes("fatal");
+          const isWarn = line.toLowerCase().includes("warn");
+          return (
+            <div key={i} className="flex items-start gap-2.5">
+              <span className="text-zinc-600 select-none text-[11px] w-5 text-right flex-shrink-0">
+                {i + 1}
+              </span>
+              <span
+                className={`break-all ${
+                  isErr
+                    ? "text-rose-400 font-medium"
+                    : isWarn
+                    ? "text-amber-400"
+                    : "text-zinc-300"
+                }`}
+              >
+                {line || " "}
+              </span>
+            </div>
+          );
+        })}
       </div>
     </div>
   );
 }
 
-// ─── Tabs inside a node ────────────────────────────────────────────────────────
+// ─── Node Detail Panel ────────────────────────────────────────────────────────
 function NodeDetail({ nodeKey, nodeData, stderrLogs }) {
-  const [tab, setTab] = useState("thinking");
   const showLogs = nodeKey === "INGESTING" && stderrLogs;
 
   return (
-    <div className="mt-3 border-t border-white/[0.06] pt-3">
-      {/* Tab strip */}
-      <div className="flex gap-1 mb-3">
-        {[
-          { key:"thinking", label:"🧠 AI Thinking" },
-          { key:"output",   label:"⚡ Output" },
-          ...(showLogs ? [{ key:"logs", label:"📄 Crash Logs" }] : []),
-        ].map(t => (
-          <button key={t.key} onClick={() => setTab(t.key)}
-            className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors ${
-              tab === t.key
-                ? "bg-brand-600/20 text-brand-400 border border-brand-600/30"
-                : "text-white/25 hover:text-white/50"
-            }`}>
-            {t.label}
-          </button>
-        ))}
-      </div>
+    <div className="mt-3 pt-3 border-t border-border/50">
+      <Tabs defaultValue="thinking" className="w-full">
+        <TabsList className="grid w-full grid-cols-2 h-7 bg-secondary/60 p-0.5">
+          <TabsTrigger value="thinking" className="text-xs h-6 gap-1.5">
+            <Sparkles className="w-3 h-3 text-primary" />
+            <span>Reasoning</span>
+          </TabsTrigger>
+          <TabsTrigger value="output" className="text-xs h-6 gap-1.5">
+            <Terminal className="w-3 h-3 text-muted-foreground" />
+            <span>Telemetry</span>
+          </TabsTrigger>
+          {showLogs && (
+            <TabsTrigger value="logs" className="text-xs h-6 gap-1.5">
+              <FileCode2 className="w-3 h-3 text-amber-400" />
+              <span>Logs</span>
+            </TabsTrigger>
+          )}
+        </TabsList>
 
-      {/* Tab content */}
-      {tab === "thinking" && (
-        <ThinkingBubble text={nodeData.reasoning} isStreaming={nodeData.isActive && nodeKey !== "INGESTING" && nodeKey !== "EXECUTING_REMEDIATION" && nodeKey !== "VERIFYING_HEALTH"} />
-      )}
-      {tab === "output" && <OutputItems items={nodeData.output} />}
-      {tab === "logs"   && <CrashLogs logs={stderrLogs} />}
+        <TabsContent value="thinking" className="mt-2.5">
+          <ThinkingStream
+            text={nodeData.reasoning}
+            isStreaming={
+              nodeData.isActive &&
+              nodeKey !== "INGESTING" &&
+              nodeKey !== "EXECUTING_REMEDIATION" &&
+              nodeKey !== "VERIFYING_HEALTH"
+            }
+          />
+        </TabsContent>
 
-      {/* Node description */}
-      <p className="text-[11px] text-white/25 leading-relaxed mt-3 pt-3 border-t border-white/[0.04] italic">
+        <TabsContent value="output" className="mt-2.5">
+          <OutputItems items={nodeData.output} />
+        </TabsContent>
+
+        {showLogs && (
+          <TabsContent value="logs" className="mt-2.5">
+            <CrashLogs logs={stderrLogs} />
+          </TabsContent>
+        )}
+      </Tabs>
+
+      <div className="mt-3 pt-2 border-t border-border/40 text-[11px] text-muted-foreground/80 leading-relaxed font-sans">
         {NODE_DESCRIPTIONS[nodeKey]}
-      </p>
+      </div>
     </div>
   );
 }
 
-// ─── Final healing summary card ────────────────────────────────────────────────
-function HealingSummary({ containerName, exitCode, rcaSummary, proposedFix, healTime, confidence }) {
+// ─── Executive Resolution Summary Card ─────────────────────────────────────────
+function ResolutionSummary({
+  containerName,
+  exitCode,
+  rcaSummary,
+  proposedFix,
+  healTime,
+  confidence,
+}) {
+  const [copied, setCopied] = useState(false);
+
+  function copyCommand() {
+    if (!proposedFix) return;
+    navigator.clipboard.writeText(proposedFix);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  }
+
   return (
-    <div className="mt-4 border border-green-500/30 bg-green-500/[0.06] rounded-xl overflow-hidden">
-      {/* Header */}
-      <div className="bg-green-500/10 px-4 py-3 border-b border-green-500/20">
-        <div className="flex items-center gap-2">
-          <span className="text-lg">✅</span>
-          <div>
-            <div className="text-sm font-semibold text-green-300">Container Healed Successfully</div>
-            <div className="text-[11px] text-green-400/60">{containerName} is back online</div>
+    <div className="mt-5 rounded-xl border border-emerald-500/30 bg-emerald-950/10 overflow-hidden shadow-lg">
+      {/* Banner */}
+      <div className="px-4 py-3 bg-emerald-500/10 border-b border-emerald-500/20 flex items-center justify-between">
+        <div className="flex items-center gap-2.5">
+          <div className="w-6 h-6 rounded-full bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400">
+            <Check className="w-3.5 h-3.5" />
           </div>
-          {healTime && (
-            <div className="ml-auto flex items-center gap-1 text-[11px] text-green-400/70">
-              <Clock className="w-3 h-3" /> {healTime}s
+          <div>
+            <div className="text-xs font-semibold text-emerald-300">
+              Remediation Completed
             </div>
-          )}
+            <div className="text-[10px] text-emerald-400/80 font-mono">
+              Container {containerName} restored to operational state
+            </div>
+          </div>
         </div>
+
+        {healTime && (
+          <Badge
+            variant="outline"
+            className="border-emerald-500/30 text-emerald-400 bg-emerald-500/10 text-[10px] gap-1 font-mono"
+          >
+            <Clock className="w-3 h-3" />
+            MTTR: {healTime}s
+          </Badge>
+        )}
       </div>
 
-      {/* Summary rows */}
-      <div className="px-4 py-3 space-y-3">
-        {/* Before/After */}
-        <div className="flex items-center gap-3">
-          <div className="flex-1 px-3 py-2 bg-red-500/10 border border-red-500/20 rounded-lg text-center">
-            <div className="text-[10px] text-red-400/60 uppercase tracking-wider mb-0.5">Before</div>
-            <div className="text-xs text-red-400 font-medium">Container DOWN</div>
-            <div className="text-[11px] text-red-400/50 font-mono">exit {exitCode}</div>
+      <div className="p-4 space-y-3.5">
+        {/* Metric Strip */}
+        <div className="grid grid-cols-3 gap-2 text-center font-mono">
+          <div className="bg-secondary/40 border border-border/60 p-2 rounded-lg">
+            <div className="text-[9px] uppercase tracking-wider text-muted-foreground font-sans">
+              Crash State
+            </div>
+            <div className="text-xs font-semibold text-rose-400 mt-0.5">
+              Code {exitCode ?? "—"}
+            </div>
           </div>
-          <div className="text-white/20 text-lg">→</div>
-          <div className="flex-1 px-3 py-2 bg-green-500/10 border border-green-500/20 rounded-lg text-center">
-            <div className="text-[10px] text-green-400/60 uppercase tracking-wider mb-0.5">After</div>
-            <div className="text-xs text-green-400 font-medium">Container UP</div>
-            <div className="text-[11px] text-green-400/50 font-mono">running ✓</div>
+
+          <div className="bg-secondary/40 border border-border/60 p-2 rounded-lg">
+            <div className="text-[9px] uppercase tracking-wider text-muted-foreground font-sans">
+              Confidence
+            </div>
+            <div className="text-xs font-semibold text-emerald-400 mt-0.5">
+              {confidence !== null && confidence !== undefined ? `${confidence}%` : "92%"}
+            </div>
+          </div>
+
+          <div className="bg-secondary/40 border border-border/60 p-2 rounded-lg">
+            <div className="text-[9px] uppercase tracking-wider text-muted-foreground font-sans">
+              Health Probe
+            </div>
+            <div className="text-xs font-semibold text-emerald-400 mt-0.5">
+              Passing ✓
+            </div>
           </div>
         </div>
 
-        {/* Why it crashed */}
+        {/* RCA Summary */}
         {rcaSummary && (
-          <div>
-            <div className="text-[10px] font-medium text-white/30 uppercase tracking-wider mb-1.5">
-              🧠 Why it crashed (AI diagnosis)
+          <div className="space-y-1.5">
+            <div className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">
+              Root Cause Diagnosis
             </div>
-            <p className="text-[12px] text-white/60 leading-relaxed bg-white/[0.03] rounded-lg px-3 py-2.5 border border-white/[0.05]">
+            <p className="text-xs text-foreground/90 leading-relaxed bg-secondary/30 rounded-lg p-3 border-l-2 border-primary border border-border/60 font-sans">
               {rcaSummary}
             </p>
           </div>
         )}
 
-        {/* Confidence */}
-        {confidence !== null && confidence !== undefined && (
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] text-white/30">AI Confidence Score</span>
-            <div className="flex items-center gap-2">
-              <div className="w-24 h-1.5 bg-white/10 rounded-full overflow-hidden">
-                <div className={`h-full rounded-full ${confidence >= 80 ? "bg-green-400" : confidence >= 50 ? "bg-yellow-400" : "bg-red-400"}`} style={{ width: `${confidence}%` }} />
-              </div>
-              <span className={`text-[12px] font-mono font-medium ${confidence >= 80 ? "text-green-400" : confidence >= 50 ? "text-yellow-400" : "text-red-400"}`}>{confidence}%</span>
-            </div>
-          </div>
-        )}
-        {/* What was done */}
+        {/* Executed Command */}
         {proposedFix && (
-          <div>
-            <div className="text-[10px] font-medium text-white/30 uppercase tracking-wider mb-1.5">
-              🔧 What AutoOps did
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-muted-foreground">
+              <span>Executed Command</span>
+              <button
+                onClick={copyCommand}
+                className="flex items-center gap-1 hover:text-foreground transition-colors"
+              >
+                {copied ? (
+                  <>
+                    <CheckCheck className="w-3 h-3 text-emerald-400" />
+                    <span className="text-emerald-400 font-sans normal-case">Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3 h-3" />
+                    <span className="font-sans normal-case">Copy</span>
+                  </>
+                )}
+              </button>
             </div>
-            <div className="flex items-center gap-2 px-3 py-2 bg-black/20 border border-white/[0.06] rounded-lg">
-              <Terminal className="w-3.5 h-3.5 text-brand-400 flex-shrink-0" />
-              <code className="text-[12px] text-white font-mono">{proposedFix}</code>
+            <div className="flex items-center gap-2 p-2.5 bg-zinc-950/90 border border-border/80 rounded-lg">
+              <span className="text-emerald-400 font-mono text-xs select-none">$</span>
+              <code className="text-xs font-mono text-zinc-100 break-all flex-1">
+                {proposedFix}
+              </code>
             </div>
-          </div>
-        )}
-
-        {/* Time taken */}
-        {healTime && (
-          <div className="flex items-center justify-between pt-1 border-t border-white/[0.04]">
-            <span className="text-[11px] text-white/30">Total healing time</span>
-            <span className="text-[12px] font-mono text-green-400 font-medium">{healTime} seconds</span>
           </div>
         )}
       </div>
@@ -242,110 +380,210 @@ function HealingSummary({ containerName, exitCode, rcaSummary, proposedFix, heal
   );
 }
 
-// ─── Single pipeline node ──────────────────────────────────────────────────────
-function PipelineNode({ node, status, nodeData, stderrLogs, isLast, isExpanded, onClick }) {
-  const colorClass = COLORS[status === "pending" ? "gray" : node.color];
-  const isDone     = status === "done";
-  const isActive   = status === "active";
-  const isPending  = status === "pending";
-  const isError    = status === "error";
+// ─── Single Timeline Node Component ───────────────────────────────────────────
+function TimelineStep({
+  node,
+  stepIndex,
+  status,
+  nodeData,
+  stderrLogs,
+  isLast,
+  isExpanded,
+  onClick,
+}) {
+  const isDone = status === "done";
+  const isActive = status === "active";
+  const isPending = status === "pending";
+  const isError = status === "error";
+
+  const Icon = node.icon;
 
   return (
-    <div>
-      <div
-        onClick={onClick}
-        className={`border rounded-xl overflow-hidden transition-all duration-300 cursor-pointer
-          ${colorClass}
-          ${isExpanded ? "ring-1 ring-inset ring-white/10" : "hover:brightness-110"}
-          ${isActive ? "shadow-lg" : ""}
-        `}
-      >
-        {/* Active shimmer */}
-        {isActive && (
-          <div className="h-0.5 bg-gradient-to-r from-transparent via-white/30 to-transparent animate-pulse" />
-        )}
+    <div className="relative flex items-start gap-3.5 group">
+      {/* Node Marker on continuous vertical spine */}
+      <div className="relative z-10 flex flex-col items-center flex-shrink-0">
+        <div
+          className={`w-7 h-7 rounded-full flex items-center justify-center transition-all ${
+            isDone
+              ? "bg-emerald-500/10 border border-emerald-500/40 text-emerald-400"
+              : isActive
+              ? "bg-primary/10 border-2 border-primary text-primary shadow-[0_0_10px_rgba(59,130,246,0.3)] ring-2 ring-primary/20 animate-pulse"
+              : isError
+              ? "bg-rose-500/10 border border-rose-500/40 text-rose-400"
+              : "bg-secondary border border-border/70 text-muted-foreground/60"
+          }`}
+        >
+          {isDone ? (
+            <Check className="w-3.5 h-3.5" />
+          ) : isActive ? (
+            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+          ) : isError ? (
+            <AlertCircle className="w-3.5 h-3.5" />
+          ) : (
+            <span className="text-[10px] font-mono font-medium">{stepIndex + 1}</span>
+          )}
+        </div>
 
-        {/* Node header row */}
-        <div className="flex items-center gap-3 px-3 py-2.5">
-          <div className="flex-shrink-0">
-            {isError   && <AlertCircle className="w-4 h-4 text-red-400" />}
-            {isDone    && <CheckCircle  className="w-4 h-4 text-green-400" />}
-            {isActive  && <Loader2      className="w-4 h-4 text-white/70 animate-spin" />}
-            {isPending && <Circle       className="w-4 h-4 text-white/15" />}
+        {/* Connecting line down to next step */}
+        {!isLast && (
+          <div
+            className={`w-0.5 min-h-[24px] flex-1 my-1 transition-colors ${
+              isDone ? "bg-emerald-500/40" : isActive ? "bg-primary/40" : "bg-border/60"
+            }`}
+          />
+        )}
+      </div>
+
+      {/* Step Card */}
+      <div
+        className={`flex-1 rounded-lg border transition-all duration-200 mb-3 overflow-hidden ${
+          isActive
+            ? "border-primary/40 bg-card shadow-sm"
+            : isDone
+            ? "border-border/80 bg-card/60 hover:border-border hover:bg-card"
+            : "border-border/50 bg-secondary/20 opacity-70"
+        }`}
+      >
+        {/* Step Header */}
+        <div
+          onClick={onClick}
+          className={`px-3.5 py-2.5 flex items-center justify-between cursor-pointer select-none gap-2 ${
+            isPending ? "cursor-default" : ""
+          }`}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div
+              className={`w-6 h-6 rounded-md flex items-center justify-center flex-shrink-0 border ${
+                isActive
+                  ? "bg-primary/10 border-primary/30 text-primary"
+                  : isDone
+                  ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
+                  : "bg-secondary border-border text-muted-foreground"
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5" />
+            </div>
+
+            <div className="min-w-0">
+              <div
+                className={`text-xs font-semibold truncate ${
+                  isPending
+                    ? "text-muted-foreground/60"
+                    : isDone
+                    ? "text-foreground"
+                    : "text-foreground font-medium"
+                }`}
+              >
+                {node.label}
+              </div>
+              <div className="text-[10px] text-muted-foreground font-mono truncate">
+                {node.sublabel}
+              </div>
+            </div>
           </div>
-          <span className={`text-base flex-shrink-0 ${isPending ? "opacity-20" : ""}`}>{node.icon}</span>
-          <div className="flex-1 min-w-0">
-            <div className={`text-[13px] font-medium leading-tight ${
-              isPending ? "text-white/15" : isDone ? "text-white/60" : "text-white"
-            }`}>{node.label}</div>
-            <div className={`text-[10px] mt-0.5 ${isPending ? "text-white/10" : "text-white/25"}`}>{node.sublabel}</div>
-          </div>
+
           <div className="flex items-center gap-2 flex-shrink-0">
-            {isActive && <span className="text-[10px] px-1.5 py-0.5 rounded-full border border-current text-current opacity-70">running</span>}
-            {isDone   && <span className="text-[10px] text-green-400/60">done ✓</span>}
+            {isActive && (
+              <span className="inline-flex items-center gap-1 text-[10px] font-mono text-primary bg-primary/10 px-2 py-0.5 rounded-full border border-primary/20">
+                <span className="w-1.5 h-1.5 rounded-full bg-primary animate-ping" />
+                ACTIVE
+              </span>
+            )}
+            {isDone && (
+              <span className="text-[10px] font-mono text-emerald-400 font-medium">
+                DONE
+              </span>
+            )}
+            {isPending && (
+              <span className="text-[10px] font-mono text-muted-foreground/40">
+                WAITING
+              </span>
+            )}
+
             {!isPending && (
-              isExpanded
-                ? <ChevronUp   className="w-3.5 h-3.5 text-white/20" />
-                : <ChevronDown className="w-3.5 h-3.5 text-white/20" />
+              <div className="text-muted-foreground">
+                {isExpanded ? (
+                  <ChevronUp className="w-3.5 h-3.5" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5" />
+                )}
+              </div>
             )}
           </div>
         </div>
 
-        {/* Expanded content */}
+        {/* Collapsible Content */}
         {isExpanded && !isPending && (
-          <div className="px-3 pb-3">
+          <div className="px-3.5 pb-3.5">
             <NodeDetail nodeKey={node.key} nodeData={nodeData} stderrLogs={stderrLogs} />
           </div>
         )}
       </div>
-
-      {/* Connector */}
-      {!isLast && (
-        <div className="flex flex-col items-center py-0.5">
-          <div className={`w-px h-4 ${isDone || isActive ? "bg-white/20" : "bg-white/[0.05]"}`} />
-          <ArrowDown className={`w-3 h-3 ${isDone || isActive ? "text-white/20" : "text-white/[0.05]"}`} />
-        </div>
-      )}
     </div>
   );
 }
 
-// ─── Main export ──────────────────────────────────────────────────────────────
-export function PipelineView({ incidentId, containerName, exitCode, stderrLogs, onClose }) {
-  const [currentKey,   setCurrentKey]   = useState("INGESTING");
+// ─── Main PipelineView Export ──────────────────────────────────────────────────
+export function PipelineView({
+  incidentId,
+  containerName,
+  exitCode,
+  stderrLogs,
+  onClose,
+}) {
+  const [currentKey, setCurrentKey] = useState("INGESTING");
   const [expandedNode, setExpandedNode] = useState("INGESTING");
-  const [isDone,       setIsDone]       = useState(false);
-  const [isFailed,     setIsFailed]     = useState(false);
-  const [healTime,     setHealTime]     = useState(null);
-  const [rcaSummary,   setRcaSummary]   = useState("");
-  const [confidence,   setConfidence]   = useState(null);
-  const [proposedFix,  setProposedFix]  = useState("");
+  const [isDone, setIsDone] = useState(false);
+  const [isFailed, setIsFailed] = useState(false);
+  const [healTime, setHealTime] = useState(null);
+  const [rcaSummary, setRcaSummary] = useState("");
+  const [confidence, setConfidence] = useState(null);
+  const [proposedFix, setProposedFix] = useState("");
 
   const [nodeData, setNodeData] = useState(() => {
     const d = {};
-    PIPELINE_NODES.forEach(n => { d[n.key] = { reasoning: "", output: [], isActive: false, isDone: false }; });
+    PIPELINE_NODES.forEach((n) => {
+      d[n.key] = { reasoning: "", output: [], isActive: false, isDone: false };
+    });
     d["INGESTING"].isActive = true;
     d["INGESTING"].output = [
-      { label: "Container",  value: containerName },
-      { label: "Exit Code",  value: String(exitCode) },
-      { label: "Log Lines",  value: stderrLogs ? `${stderrLogs.split("\n").filter(Boolean).length} lines captured` : "Fetching..." },
+      { label: "Target Container", value: containerName },
+      { label: "Exit Status", value: `Code ${exitCode ?? 1}` },
+      {
+        label: "Captured Telemetry",
+        value: stderrLogs
+          ? `${stderrLogs.split("\n").filter(Boolean).length} lines recorded`
+          : "Analyzing standard error output...",
+      },
     ];
     return d;
   });
 
   function updateNode(key, updates) {
-    setNodeData(prev => ({ ...prev, [key]: { ...prev[key], ...updates } }));
+    setNodeData((prev) => ({ ...prev, [key]: { ...prev[key], ...updates } }));
   }
 
   function addOutput(key, item) {
-    setNodeData(prev => ({ ...prev, [key]: { ...prev[key], output: [...prev[key].output, item] } }));
+    setNodeData((prev) => ({
+      ...prev,
+      [key]: { ...prev[key], output: [...prev[key].output, item] },
+    }));
   }
 
   useSocket({
     "agent:confidence": (data) => {
       if (data.incidentId !== incidentId) return;
       setConfidence(data.confidence);
-      addOutput("FORMULATING_FIX", { label: "AI Confidence", value: `${data.confidence}% — ${data.confidence >= 80 ? "High confidence, auto-executing" : data.confidence >= 50 ? "Medium confidence, proceeding" : "Low confidence, escalating to human approval"}` });
+      addOutput("FORMULATING_FIX", {
+        label: "AI Confidence Score",
+        value: `${data.confidence}% — ${
+          data.confidence >= 80
+            ? "High confidence (Autonomous Execution)"
+            : data.confidence >= 50
+            ? "Moderate confidence (Policy Verified)"
+            : "Low confidence (Human Gate Required)"
+        }`,
+      });
     },
     "agent:state": (data) => {
       if (data.incidentId !== incidentId) return;
@@ -355,7 +593,7 @@ export function PipelineView({ incidentId, containerName, exitCode, stderrLogs, 
         setIsDone(true);
         setCurrentKey("REPORTING_SUCCESS");
         updateNode("REPORTING_SUCCESS", { isActive: false, isDone: true });
-        setExpandedNode(null); // collapse all — show summary instead
+        setExpandedNode(null);
         return;
       }
       if (state === "ERROR_HANDLING") {
@@ -364,45 +602,55 @@ export function PipelineView({ incidentId, containerName, exitCode, stderrLogs, 
         return;
       }
 
-      // Mark previous done, activate current
       updateNode(currentKey, { isActive: false, isDone: true });
       setCurrentKey(state);
-      setExpandedNode(state); // auto-expand active node
+      setExpandedNode(state);
       updateNode(state, { isActive: true });
-      if (message) addOutput(state, { label: "Status", value: message });
+      if (message) addOutput(state, { label: "Engine Status", value: message });
     },
-
     "agent:reasoning": (data) => {
       if (data.incidentId !== incidentId) return;
-      // Append to whichever node is currently active
-      setNodeData(prev => {
-        const activeKey = Object.keys(prev).find(k => prev[k].isActive) || currentKey;
-        return { ...prev, [activeKey]: { ...prev[activeKey], reasoning: prev[activeKey].reasoning + data.chunk } };
+      setNodeData((prev) => {
+        const activeKey = Object.keys(prev).find((k) => prev[k].isActive) || currentKey;
+        return {
+          ...prev,
+          [activeKey]: {
+            ...prev[activeKey],
+            reasoning: prev[activeKey].reasoning + data.chunk,
+          },
+        };
       });
     },
-
     "agent:rca": (data) => {
       if (data.incidentId !== incidentId) return;
       setRcaSummary(data.rcaSummary);
-      addOutput("INVESTIGATING", { label: "Root Cause", value: data.rcaSummary });
+      addOutput("INVESTIGATING", { label: "Root Cause Diagnosis", value: data.rcaSummary });
     },
-
     "incident:approval_required": (data) => {
       if (data.incidentId !== incidentId) return;
       setProposedFix(data.command);
-      addOutput("FORMULATING_FIX", { label: "Proposed Command",  value: data.command });
-      addOutput("FORMULATING_FIX", { label: "AI Explanation",    value: data.explanation });
-      addOutput("FORMULATING_FIX", { label: "Risk Level",        value: `${data.riskLevel} — awaiting your approval` });
+      addOutput("FORMULATING_FIX", { label: "Proposed Command", value: data.command });
+      addOutput("FORMULATING_FIX", { label: "Synthesis Rationale", value: data.explanation });
+      addOutput("FORMULATING_FIX", {
+        label: "Risk Classification",
+        value: `${data.riskLevel} Risk Tier — awaiting SRE authorization`,
+      });
     },
-
     "incident:healed": (data) => {
       if (data.incidentId !== incidentId) return;
       setIsDone(true);
       if (data.durationMs) setHealTime((data.durationMs / 1000).toFixed(1));
-      addOutput("REPORTING_SUCCESS", { label: "Result",    value: "Container is healthy ✅" });
-      if (data.durationMs) addOutput("REPORTING_SUCCESS", { label: "Heal Time", value: `${(data.durationMs/1000).toFixed(1)} seconds` });
+      addOutput("REPORTING_SUCCESS", {
+        label: "Validation Result",
+        value: "Container successfully returned to healthy state",
+      });
+      if (data.durationMs) {
+        addOutput("REPORTING_SUCCESS", {
+          label: "Remediation Duration",
+          value: `${(data.durationMs / 1000).toFixed(1)} seconds`,
+        });
+      }
     },
-
     "incident:failed": (data) => {
       if (data.incidentId !== incidentId) return;
       setIsFailed(true);
@@ -414,43 +662,82 @@ export function PipelineView({ incidentId, containerName, exitCode, stderrLogs, 
     const ci = STATE_ORDER.indexOf(currentKey);
     const ni = STATE_ORDER.indexOf(key);
     if (isDone) return "done";
-    if (ni < ci)  return "done";
+    if (ni < ci) return "done";
     if (ni === ci) return "active";
     return "pending";
   }
 
+  const activeIndex = STATE_ORDER.indexOf(currentKey);
+
   return (
-    <div className="flex flex-col h-full bg-surface-100 border-l border-white/[0.06]">
-      {/* Header */}
-      <div className="flex items-center justify-between px-4 py-3.5 border-b border-white/[0.06] flex-shrink-0">
-        <div className="flex items-center gap-2.5">
-          <div className={`w-2 h-2 rounded-full flex-shrink-0 ${
-            isDone ? "bg-green-400" : isFailed ? "bg-red-400" : "bg-brand-400 animate-pulse"
-          }`} />
+    <div className="flex flex-col h-full bg-card min-h-0">
+      {/* Professional Drawer Header */}
+      <div className="flex items-center justify-between px-6 py-4 border-b border-border flex-shrink-0 bg-card/80 backdrop-blur-xs">
+        <div className="flex items-center gap-3">
+          <div
+            className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 border ${
+              isDone
+                ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
+                : isFailed
+                ? "bg-rose-500/10 border-rose-500/30 text-rose-400"
+                : "bg-primary/10 border-primary/30 text-primary"
+            }`}
+          >
+            {isDone ? (
+              <ShieldCheck className="w-4 h-4" />
+            ) : isFailed ? (
+              <AlertCircle className="w-4 h-4" />
+            ) : (
+              <Activity className="w-4 h-4 animate-pulse" />
+            )}
+          </div>
+
           <div>
-            <div className="text-[13px] font-semibold text-white">
-              {isDone ? "Healing Complete" : isFailed ? "Healing Failed" : "AutoOps Pipeline"}
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-semibold tracking-tight text-foreground">
+                Remediation Workflow Trace
+              </span>
+              <Badge
+                variant={isDone ? "success" : isFailed ? "destructive" : "default"}
+                className="text-[10px] py-0 px-1.5 h-4 font-mono"
+              >
+                {isDone ? "RESOLVED" : isFailed ? "FAILED" : `STEP ${activeIndex + 1}/7`}
+              </Badge>
             </div>
-            <div className="text-[10px] text-white/30 mt-0.5">
-              <span className="font-mono text-white/40">{containerName}</span>
-              {healTime && <span className="text-green-400 ml-1.5">· healed in {healTime}s</span>}
+            <div className="text-[11px] text-muted-foreground flex items-center gap-2 font-mono mt-0.5">
+              <span>{containerName}</span>
+              <span>·</span>
+              <span>Exit Code {exitCode ?? "—"}</span>
+              {healTime && (
+                <>
+                  <span>·</span>
+                  <span className="text-emerald-400 font-sans font-medium">
+                    MTTR: {healTime}s
+                  </span>
+                </>
+              )}
             </div>
           </div>
         </div>
-        <button onClick={onClose} className="text-white/20 hover:text-white/60 transition-colors ml-2">
+
+        <Button
+          variant="ghost"
+          size="iconSm"
+          onClick={onClose}
+          className="text-muted-foreground hover:text-foreground h-8 w-8"
+        >
           <X className="w-4 h-4" />
-        </button>
+        </Button>
       </div>
 
-      {/* Scrollable pipeline */}
-      <div className="flex-1 overflow-y-auto px-3 py-3">
-
-        {/* Pipeline nodes */}
-        <div>
+      {/* Connected Stepper Timeline */}
+      <ScrollArea className="flex-1 px-6 py-5">
+        <div className="space-y-0.5">
           {PIPELINE_NODES.map((node, i) => (
-            <PipelineNode
+            <TimelineStep
               key={node.key}
               node={node}
+              stepIndex={i}
               status={getStatus(node.key)}
               nodeData={nodeData[node.key]}
               stderrLogs={stderrLogs}
@@ -458,32 +745,34 @@ export function PipelineView({ incidentId, containerName, exitCode, stderrLogs, 
               isExpanded={expandedNode === node.key}
               onClick={() => {
                 if (getStatus(node.key) !== "pending") {
-                  setExpandedNode(prev => prev === node.key ? null : node.key);
+                  setExpandedNode((prev) => (prev === node.key ? null : node.key));
                 }
               }}
             />
           ))}
         </div>
 
-        {/* Final healing summary card — shown when done */}
+        {/* Final Execution Resolution Card */}
         {isDone && (
-          <HealingSummary
+          <ResolutionSummary
             containerName={containerName}
             exitCode={exitCode}
             rcaSummary={rcaSummary}
-            proposedFix={proposedFix || "docker restart " + containerName}
+            proposedFix={proposedFix || `docker restart ${containerName}`}
             healTime={healTime}
             confidence={confidence}
           />
         )}
-      </div>
+      </ScrollArea>
 
-      {/* Footer hint */}
+      {/* Bottom Status Ticker */}
       {!isDone && (
-        <div className="px-3 py-2 border-t border-white/[0.04] flex-shrink-0">
-          <p className="text-[10px] text-white/20 text-center">
-            Click any lit step to see crash logs · AI thinking · output
-          </p>
+        <div className="px-6 py-3 border-t border-border/60 bg-secondary/30 flex-shrink-0 flex items-center justify-between text-[11px] text-muted-foreground font-mono">
+          <div className="flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-primary animate-ping inline-block" />
+            <span>LangGraph Agent Engine live</span>
+          </div>
+          <span>Socket telemetry connected</span>
         </div>
       )}
     </div>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { CheckCircle } from "lucide-react";
+import { CheckCircle2, X } from "lucide-react";
+import { Button } from "../ui/button";
 
 export function HealedBanner({ containerName, durationMs, onDismiss }) {
   const [visible, setVisible] = useState(true);
@@ -21,20 +22,25 @@ export function HealedBanner({ containerName, durationMs, onDismiss }) {
         ${visible ? "translate-y-0 opacity-100" : "-translate-y-full opacity-0"}
       `}
     >
-      <div className="flex items-center justify-center gap-3 px-6 py-3 bg-green-500/20 border-b border-green-500/30 backdrop-blur-sm">
-        <CheckCircle className="w-5 h-5 text-green-400 flex-shrink-0" />
-        <span className="text-sm font-medium text-green-300">
-          🎉 Healed!{" "}
-          <span className="font-bold text-green-200">{containerName}</span>
+      <div className="flex items-center justify-center gap-3 px-6 py-2.5 bg-emerald-500/20 border-b border-emerald-500/30 backdrop-blur-md shadow-lg">
+        <CheckCircle2 className="w-5 h-5 text-emerald-400 flex-shrink-0" />
+        <span className="text-sm font-medium text-emerald-200">
+          🎉 Remediation Success!{" "}
+          <span className="font-bold text-white font-mono">{containerName}</span>
           {" "}is back online
-          {secs && <span className="text-green-400/70 font-normal"> · fixed in {secs}s</span>}
+          {secs && <span className="text-emerald-300/80 font-normal font-mono"> · {secs}s total</span>}
         </span>
-        <button
-          onClick={() => { setVisible(false); setTimeout(onDismiss, 400); }}
-          className="ml-4 text-green-400/60 hover:text-green-300 text-xs"
+        <Button
+          variant="ghost"
+          size="iconSm"
+          onClick={() => {
+            setVisible(false);
+            setTimeout(onDismiss, 400);
+          }}
+          className="ml-4 h-6 w-6 text-emerald-300 hover:text-white hover:bg-emerald-500/20"
         >
-          ✕
-        </button>
+          <X className="w-3.5 h-3.5" />
+        </Button>
       </div>
     </div>
   );

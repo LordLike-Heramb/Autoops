@@ -6,16 +6,17 @@ import { getSocket } from "./lib/api";
 import { playCrashSound, playHealedSound } from "./lib/sounds";
 import Layout from "./components/layout/Layout";
 import LoginPage from "./pages/LoginPage";
+import DashboardPage from "./pages/DashboardPage";
 import MonitorPage from "./pages/MonitorPage";
 import HistoryPage from "./pages/HistoryPage";
 
 function ProtectedRoute({ children }) {
   const { user, loading } = useAuth();
   if (loading) return (
-    <div className="h-screen flex items-center justify-center bg-surface-200">
-      <div className="flex items-center gap-3 text-white/60">
-        <div className="w-5 h-5 rounded-full border-2 border-brand-500 border-t-transparent animate-spin" />
-        <span className="text-sm">Loading AutoOps...</span>
+    <div className="h-screen flex items-center justify-center bg-background text-foreground">
+      <div className="flex items-center gap-3 text-muted-foreground">
+        <div className="w-5 h-5 rounded-full border-2 border-primary border-t-transparent animate-spin" />
+        <span className="text-sm font-medium">Loading AutoOps...</span>
       </div>
     </div>
   );
@@ -46,7 +47,8 @@ export default function App() {
             </ProtectedRoute>
           }
         >
-          <Route index element={<Navigate to="/monitor" replace />} />
+          <Route index element={<Navigate to="/dashboard" replace />} />
+          <Route path="dashboard" element={<DashboardPage />} />
           <Route path="monitor" element={<MonitorPage />} />
           <Route path="history" element={<HistoryPage />} />
         </Route>
