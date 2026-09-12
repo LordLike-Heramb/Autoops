@@ -9,17 +9,16 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     const token = localStorage.getItem("token");
-    if (token === "mock-dev-token") {
-      setUser({ id: "mock-admin", email: "admin@autoops.local", name: "SRE Admin" });
-      setLoading(false);
-      return;
-    }
     if (token) {
       api.get("/api/auth/me")
         .then((r) => setUser(r.data.user))
         .catch(() => {
-          localStorage.removeItem("token");
-          setUser(null);
+          if (token === "mock-dev-token") {
+            setUser({ id: "mock-admin", email: "admin@autoops.local", name: "SRE Admin" });
+          } else {
+            localStorage.removeItem("token");
+            setUser(null);
+          }
         })
         .finally(() => setLoading(false));
     } else {
@@ -36,11 +35,25 @@ export function AuthProvider({ children }) {
     } catch (err) {
       // Dev mode fallback when backend is offline
       if (!err.response) {
-        console.warn("[Dev Mode] Gateway offline. Logging in with mock admin session.");
-        const mockUser = { id: "mock-admin", email: email || "admin@autoops.local", name: "SRE Admin" };
-        localStorage.setItem("token", "mock-dev-token");
-        setUser(mockUser);
-        return { token: "mock-dev-token", user: mockUser };
+        console.warn("[Dev Mode] Gateway offline. Checking credentials against env.");
+        const envEmail = import.meta.env.ADMIN_EMAIL || "admin@autoops.local";
+        const envPassword = import.meta.env.ADMIN_PASSWORD || "autoops123";
+
+        if (
+          email &&
+          password &&
+          email.trim().toLowerCase() === envEmail.trim().toLowerCase() &&
+          password === envPassword
+        ) {
+          const mockUser = { id: "mock-admin", email: envEmail, name: "SRE Admin" };
+          localStorage.setItem("token", "mock-dev-token");
+          setUser(mockUser);
+          return { token: "mock-dev-token", user: mockUser };
+        }
+
+        const authErr = new Error("Invalid credentials");
+        authErr.response = { data: { error: "Invalid credentials" } };
+        throw authErr;
       }
       throw err;
     }

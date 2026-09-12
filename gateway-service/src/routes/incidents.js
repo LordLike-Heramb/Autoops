@@ -24,8 +24,13 @@ router.get("/", async (req, res) => {
   }
 });
 
+const mongoose = require("mongoose");
+
 // GET /api/incidents/:id
 router.get("/:id", async (req, res) => {
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+    return res.status(404).json({ error: "Incident not found" });
+  }
   try {
     const incident = await Incident.findById(req.params.id).lean();
     if (!incident) return res.status(404).json({ error: "Incident not found" });
@@ -37,6 +42,9 @@ router.get("/:id", async (req, res) => {
 
 // POST /api/incidents/:id/approve
 router.post("/:id/approve", async (req, res) => {
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+    return res.status(404).json({ error: "Incident not found" });
+  }
   const { command } = req.body; // optional — SRE may have edited the command
   try {
     const incident = await Incident.findById(req.params.id);
@@ -61,6 +69,9 @@ router.post("/:id/approve", async (req, res) => {
 
 // POST /api/incidents/:id/reject
 router.post("/:id/reject", async (req, res) => {
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+    return res.status(404).json({ error: "Incident not found" });
+  }
   try {
     const incident = await Incident.findById(req.params.id);
     if (!incident) return res.status(404).json({ error: "Incident not found" });

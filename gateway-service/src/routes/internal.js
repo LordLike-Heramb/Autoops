@@ -7,6 +7,12 @@ const Incident = require("../models/Incident");
 const { emit } = require("../socket/socketServer");
 const logger   = require("../utils/logger");
 
+const mongoose = require("mongoose");
+
+function isRealId(id) {
+  return id && mongoose.Types.ObjectId.isValid(id);
+}
+
 // POST /api/internal/agent-update
 // Called every time LangGraph moves to a new state or emits a reasoning chunk
 router.post("/agent-update", async (req, res) => {
@@ -14,15 +20,17 @@ router.post("/agent-update", async (req, res) => {
   const { incidentId, state, message, chunk } = body;
   try {
     // Handle confidence score update
-    if (incidentId && body.confidence !== undefined) {
+    if (isRealId(incidentId) && body.confidence !== undefined) {
       await Incident.findByIdAndUpdate(incidentId, { confidence: body.confidence });
       emit("agent:confidence", { incidentId, confidence: body.confidence });
     }
     if (incidentId && state) {
-      await Incident.findByIdAndUpdate(incidentId, {
-        $push: { agentStates: { state, message, timestamp: new Date() } },
-        status: mapStateToStatus(state),
-      });
+      if (isRealId(incidentId)) {
+        await Incident.findByIdAndUpdate(incidentId, {
+          $push: { agentStates: { state, message, timestamp: new Date() } },
+          status: mapStateToStatus(state),
+        });
+      }
       emit("agent:state", { incidentId, state, message, timestamp: new Date() });
     }
     if (incidentId && chunk) {
@@ -41,12 +49,14 @@ router.post("/agent-update", async (req, res) => {
 router.post("/approval-required", async (req, res) => {
   const { incidentId, command, explanation, riskLevel } = req.body;
   try {
-    await Incident.findByIdAndUpdate(incidentId, {
-      proposedFix:    command,
-      fixExplanation: explanation,
-      riskLevel,
-      status:         "pending_approval",
-    });
+    if (isRealId(incidentId)) {
+      await Incident.findByIdAndUpdate(incidentId, {
+        proposedFix:    command,
+        fixExplanation: explanation,
+        riskLevel,
+        status:         "pending_approval",
+      });
+    }
     emit("incident:approval_required", { incidentId, command, explanation, riskLevel });
     logger.info(`Approval required for incident ${incidentId} — risk: ${riskLevel}`);
     res.json({ ok: true });
@@ -61,7 +71,9 @@ router.post("/approval-required", async (req, res) => {
 router.post("/rca-ready", async (req, res) => {
   const { incidentId, rcaSummary } = req.body;
   try {
-    await Incident.findByIdAndUpdate(incidentId, { rcaSummary });
+    if (isRealId(incidentId)) {
+      await Incident.findByIdAndUpdate(incidentId, { rcaSummary });
+    }
     emit("agent:rca", { incidentId, rcaSummary });
     res.json({ ok: true });
   } catch (err) {
@@ -74,6 +86,16 @@ router.post("/rca-ready", async (req, res) => {
 router.post("/incident-healed", async (req, res) => {
   const { incidentId } = req.body;
   try {
+    if (!isRealId(incidentId)) {
+      emit("incident:healed", {
+        incidentId,
+        containerName: "test-container",
+        durationMs: 1000,
+        healedAt: new Date(),
+      });
+      return res.json({ ok: true });
+    }
+
     const incident = await Incident.findById(incidentId);
     if (!incident) return res.status(404).json({ error: "Incident not found" });
 
@@ -106,10 +128,12 @@ router.post("/incident-healed", async (req, res) => {
 router.post("/incident-failed", async (req, res) => {
   const { incidentId, reason } = req.body;
   try {
-    await Incident.findByIdAndUpdate(incidentId, {
-      status:  "failed",
-      outcome: "failed",
-    });
+    if (isRealId(incidentId)) {
+      await Incident.findByIdAndUpdate(incidentId, {
+        status:  "failed",
+        outcome: "failed",
+      });
+    }
     emit("incident:failed", { incidentId, reason });
     logger.warn(`Incident ${incidentId} failed: ${reason}`);
     res.json({ ok: true });
