@@ -77,15 +77,19 @@ function subscribeToEvents(docker) {
 
     logger.success("Docker event stream active — watching for container crashes");
 
+    let lineBuffer = "";
     stream.on("data", async (chunk) => {
-      const lines = chunk.toString().trim().split("\n");
+      lineBuffer += chunk.toString();
+      const lines = lineBuffer.split("\n");
+      lineBuffer = lines.pop(); // Retain incomplete line in buffer
+
       for (const line of lines) {
         if (!line.trim()) continue;
         try {
           const event = JSON.parse(line);
           await handleDockerEvent(docker, event);
         } catch (_) {
-          // Non-JSON lines happen — ignore
+          // Ignore incomplete or non-JSON telemetry lines
         }
       }
     });
@@ -99,6 +103,33 @@ function subscribeToEvents(docker) {
       setTimeout(() => subscribeToEvents(docker), 5000);
     });
   });
+}
+
+// ─── Crash loop tracking & rate limiter ──────────────────────────────────────
+const containerCrashTimestamps = new Map(); // containerName -> number[]
+
+function checkCrashAllowance(containerName) {
+  const now = Date.now();
+  const history = containerCrashTimestamps.get(containerName) || [];
+  // Retain events from the past 60 minutes
+  const recent = history.filter((ts) => now - ts < 3600 * 1000);
+
+  // 1. Cooldown window: suppress duplicate events within 15 seconds
+  const lastCrash = recent[recent.length - 1];
+  if (lastCrash && now - lastCrash < 15000) {
+    logger.warn(`Cooldown active for ${containerName} (${Math.round((now - lastCrash) / 1000)}s since last crash) — suppressing duplicate event`);
+    return { allowed: false, reason: "cooldown" };
+  }
+
+  // 2. Flapping cap: maximum 5 crashes per hour
+  if (recent.length >= 5) {
+    logger.error(`Container ${containerName} has crashed ${recent.length} times in the last hour — escalation limit reached`);
+    return { allowed: false, reason: "rate_limit_exceeded" };
+  }
+
+  recent.push(now);
+  containerCrashTimestamps.set(containerName, recent);
+  return { allowed: true };
 }
 
 // ─── Handle a single Docker event ────────────────────────────────────────────
@@ -123,6 +154,25 @@ async function handleDockerEvent(docker, event) {
   }
 
   if (action === "die") {
+    // Ignore intentional stops or clean exits with code 0
+    if (exitCode === 0) {
+      logger.info(`Container stopped cleanly (exit code 0): ${containerName}`);
+      updateContainerInCache(containerId, { status: "stopped", name: containerName });
+      emit("container:update", containerStatsCache);
+      return;
+    }
+
+    const check = checkCrashAllowance(containerName);
+    if (!check.allowed) {
+      if (check.reason === "rate_limit_exceeded") {
+        emit("incident:failed", {
+          containerName,
+          reason: `Crash loop limit reached for ${containerName} (5 crashes/hr). Escalated for manual SRE intervention.`,
+        });
+      }
+      return;
+    }
+
     logger.crash(`Container crashed: ${containerName}  exit=${exitCode}`);
     await handleContainerCrash(docker, containerId, containerName, exitCode);
   }
@@ -187,7 +237,10 @@ async function forwardToAIService(incident, containerId, containerName, exitCode
       await axios.post(
         `${process.env.AI_SERVICE_URL}/api/ai/analyze`,
         payload,
-        { timeout: 10000 }
+        {
+          timeout: 10000,
+          headers: { "x-internal-service-key": process.env.INTERNAL_SERVICE_KEY },
+        }
       );
       logger.success(`Forwarded incident ${incident._id} to AI service`);
       return;

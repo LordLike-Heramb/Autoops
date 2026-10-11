@@ -15,9 +15,10 @@ import { ThemeToggle } from "../ui/ThemeToggle";
 import { SoundToggle } from "../ui/SoundToggle";
 import { useAuth } from "../../hooks/useAuth";
 import { useSocket } from "../../hooks/useSocket";
-import { getSocket, disconnectSocket } from "../../lib/api";
+import { api, getSocket, disconnectSocket } from "../../lib/api";
 import { Button } from "../ui/button";
 import { Separator } from "../ui/separator";
+import { ApproveModal } from "../approve/ApproveModal";
 import {
   SidebarProvider,
   Sidebar,
@@ -48,6 +49,28 @@ export default function Layout() {
   const location = useLocation();
   const [connected, setConnected] = useState(false);
   const [activeAlerts, setActiveAlerts] = useState(0);
+  const [pendingApprovals, setPendingApprovals] = useState([]);
+  const [activeApprovalModal, setActiveApprovalModal] = useState(null);
+
+  useEffect(() => {
+    // Sync initial active alerts count from server on mount/refresh
+    api.get("/api/incidents/stats")
+      .then((res) => {
+        if (typeof res.data?.active === "number") {
+          setActiveAlerts(res.data.active);
+        }
+      })
+      .catch(() => {});
+
+    // Sync any pending approvals currently waiting in the database
+    api.get("/api/incidents?status=pending_approval")
+      .then((res) => {
+        if (Array.isArray(res.data?.incidents)) {
+          setPendingApprovals(res.data.incidents);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     const socket = getSocket();
@@ -64,8 +87,28 @@ export default function Layout() {
 
   useSocket({
     "incident:new": () => setActiveAlerts((n) => n + 1),
-    "incident:healed": () => setActiveAlerts((n) => Math.max(0, n - 1)),
-    "incident:failed": () => setActiveAlerts((n) => Math.max(0, n - 1)),
+    "incident:healed": ({ incidentId }) => {
+      setActiveAlerts((n) => Math.max(0, n - 1));
+      setPendingApprovals((prev) => prev.filter((p) => (p._id || p.incidentId) !== incidentId));
+      if (activeApprovalModal && (activeApprovalModal._id || activeApprovalModal.incidentId) === incidentId) {
+        setActiveApprovalModal(null);
+      }
+    },
+    "incident:failed": ({ incidentId }) => {
+      setActiveAlerts((n) => Math.max(0, n - 1));
+      setPendingApprovals((prev) => prev.filter((p) => (p._id || p.incidentId) !== incidentId));
+      if (activeApprovalModal && (activeApprovalModal._id || activeApprovalModal.incidentId) === incidentId) {
+        setActiveApprovalModal(null);
+      }
+    },
+    "incident:approval_required": (data) => {
+      setPendingApprovals((prev) => {
+        const id = data.incidentId;
+        const exists = prev.some((p) => (p._id || p.incidentId) === id);
+        if (exists) return prev.map((p) => ((p._id || p.incidentId) === id ? { ...p, ...data } : p));
+        return [{ _id: id, ...data }, ...prev];
+      });
+    },
   });
 
   function handleLogout() {
@@ -275,11 +318,60 @@ export default function Layout() {
             </div>
           </header>
 
+          {/* Global Approval Banner */}
+          {pendingApprovals.length > 0 && (
+            <div className="shrink-0 bg-amber-500/15 border-b border-amber-500/30 px-4 py-2.5 flex items-center justify-between text-xs text-amber-200 shadow-xs animate-in fade-in">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <AlertTriangle className="w-4 h-4 text-amber-400 animate-pulse flex-shrink-0" />
+                <span className="font-semibold text-amber-300">
+                  ACTION REQUIRED:
+                </span>
+                <span className="truncate">
+                  High-risk remediation pending approval for{" "}
+                  <span className="font-mono font-bold text-foreground">
+                    {pendingApprovals[0].containerName || "container"}
+                  </span>
+                  {pendingApprovals.length > 1 && ` (+${pendingApprovals.length - 1} more)`}
+                </span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0 ml-3">
+                <Button
+                  size="sm"
+                  className="h-7 text-xs font-semibold px-3 bg-amber-500 hover:bg-amber-600 text-black shadow-xs"
+                  onClick={() => {
+                    const item = pendingApprovals[0];
+                    setActiveApprovalModal({
+                      incidentId: item._id || item.incidentId,
+                      containerName: item.containerName,
+                      command: item.proposedFix || item.command,
+                      explanation: item.fixExplanation || item.explanation,
+                      riskLevel: item.riskLevel,
+                      expiresAt: item.expiresAt,
+                    });
+                  }}
+                >
+                  Review & Approve
+                </Button>
+              </div>
+            </div>
+          )}
+
           {/* Body Content - Clean Outlet without persistent StatsBanner */}
           <main className="flex-1 flex flex-col min-h-0 overflow-hidden">
             <Outlet />
           </main>
         </SidebarInset>
+
+        {activeApprovalModal && (
+          <ApproveModal
+            incident={activeApprovalModal}
+            onClose={() => {
+              const closedId = activeApprovalModal.incidentId;
+              setActiveApprovalModal(null);
+              setPendingApprovals((prev) => prev.filter((p) => (p._id || p.incidentId) !== closedId));
+            }}
+          />
+        )}
       </div>
     </SidebarProvider>
   );

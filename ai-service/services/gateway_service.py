@@ -5,16 +5,26 @@ This keeps the LangGraph graph nodes clean — they just call these functions.
 import httpx
 import logging
 import os
+from typing import Optional
 
 logger = logging.getLogger(__name__)
 GATEWAY_URL = os.getenv("GATEWAY_SERVICE_URL", "http://gateway-service:3000")
+INTERNAL_SERVICE_KEY = os.getenv("INTERNAL_SERVICE_KEY", "")
 
+_client: Optional[httpx.AsyncClient] = None
+
+def _get_client() -> httpx.AsyncClient:
+    global _client
+    if _client is None or _client.is_closed:
+        _client = httpx.AsyncClient(timeout=8)
+    return _client
 
 async def _post(path: str, body: dict):
-    """Fire-and-forget POST to the gateway. Errors are logged but never raised."""
+    """POST to the gateway with internal service key. Errors are logged but never raised."""
     try:
-        async with httpx.AsyncClient(timeout=8) as client:
-            await client.post(f"{GATEWAY_URL}{path}", json=body)
+        client = _get_client()
+        headers = {"x-internal-service-key": os.getenv("INTERNAL_SERVICE_KEY", INTERNAL_SERVICE_KEY)}
+        await client.post(f"{GATEWAY_URL}{path}", json=body, headers=headers)
     except Exception as e:
         logger.warning(f"Gateway callback failed [{path}]: {e}")
 
@@ -44,13 +54,15 @@ async def notify_rca(incident_id: str, rca_summary: str):
     })
 
 
-async def request_approval(incident_id: str, command: str, explanation: str, risk_level: str):
+async def request_approval(incident_id: str, command: str, explanation: str, risk_level: str, nonce: str = "", expires_at: str = ""):
     """Tell the gateway to show the Approve/Override screen to the SRE."""
     await _post("/api/internal/approval-required", {
         "incidentId": incident_id,
         "command": command,
         "explanation": explanation,
         "riskLevel": risk_level,
+        "nonce": nonce,
+        "expiresAt": expires_at,
     })
 
 

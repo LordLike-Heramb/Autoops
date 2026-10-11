@@ -39,9 +39,9 @@ export function ContainerCardSkeleton() {
 export function TableRowSkeleton() {
   return (
     <tr className="border-b border-border/60">
-      {[28, 16, 20, 16, 16, 24].map((w, i) => (
+      {["w-28", "w-16", "w-20", "w-16", "w-16", "w-24"].map((cls, i) => (
         <td key={i} className="px-6 py-4">
-          <Skeleton className={`h-4 w-${w}`} />
+          <Skeleton className={`h-4 ${cls}`} />
         </td>
       ))}
       <td className="px-6 py-4">

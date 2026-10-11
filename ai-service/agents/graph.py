@@ -11,6 +11,7 @@ Flow:
 import asyncio
 import logging
 import os
+import shlex
 from typing import TypedDict, Optional, Annotated
 import operator
 
@@ -18,7 +19,7 @@ import docker
 import httpx
 from langgraph.graph import StateGraph, END
 
-from services.chroma_service  import retrieve_context
+from rag                      import rag_model, retrieve_context, check_incident_data
 from services.approval_store  import approval_store
 from services import gateway_service as gw
 from agents.prompts import INVESTIGATION_PROMPT, FIX_FORMULATION_PROMPT
@@ -46,6 +47,7 @@ class AgentState(TypedDict):
     proposed_fix:    str
     fix_explanation: str
     risk_level:      str
+    confidence:      Optional[int]
     approved_command: Optional[str]
     error:           Optional[str]
     reasoning_chunks: Annotated[list, operator.add]
@@ -53,11 +55,16 @@ class AgentState(TypedDict):
 
 # ─── Ollama streaming helper ───────────────────────────────────────────────────
 
+class LLMServiceError(Exception):
+    """Raised when Ollama inference or connectivity fails."""
+    pass
+
+
 async def call_ollama_streaming(prompt: str, incident_id: str) -> str:
     """
     Call Ollama with streaming enabled.
     Each token is forwarded to the dashboard in real-time.
-    Returns the full assembled response string.
+    Raises LLMServiceError on connectivity or model failures.
     """
     full_response = ""
     try:
@@ -69,7 +76,7 @@ async def call_ollama_streaming(prompt: str, incident_id: str) -> str:
                 json={"model": OLLAMA_MODEL, "prompt": prompt, "stream": True},
             ) as resp:
                 if resp.status_code != 200:
-                    return f"[Ollama error: HTTP {resp.status_code}]"
+                    raise LLMServiceError(f"Ollama returned HTTP {resp.status_code}")
                 async for line in resp.aiter_lines():
                     if not line:
                         continue
@@ -81,14 +88,19 @@ async def call_ollama_streaming(prompt: str, incident_id: str) -> str:
                             await gw.stream_chunk(incident_id, chunk)
                     except json.JSONDecodeError:
                         pass
-    except httpx.ConnectError:
-        msg = "[Ollama unreachable — is it running?]"
-        await gw.stream_chunk(incident_id, msg)
-        return msg
+    except httpx.ConnectError as e:
+        msg = "Ollama unreachable — ensure Ollama container is running and healthy"
+        await gw.stream_chunk(incident_id, f"[{msg}]")
+        raise LLMServiceError(msg) from e
+    except LLMServiceError:
+        raise
     except Exception as e:
-        msg = f"[LLM error: {e}]"
+        msg = f"LLM inference error: {e}"
         logger.error(msg)
-        return msg
+        raise LLMServiceError(msg) from e
+
+    if not full_response.strip():
+        raise LLMServiceError("Ollama generated empty response")
     return full_response.strip()
 
 
@@ -104,12 +116,14 @@ async def node_retrieving_context(state: AgentState) -> AgentState:
     await gw.notify_state(state["incident_id"], "RETRIEVING_CONTEXT",
                           "Searching knowledge base for similar incidents...")
     try:
-        query = (
-            f"Container: {state['container_name']}\n"
-            f"Exit code: {state['exit_code']}\n"
-            f"Error: {state['stderr_logs'][-400:]}"
+        # Trigger RAG model incident data check and context retrieval
+        rag_result = await rag_model.check_incident_data(
+            container_name=state["container_name"],
+            exit_code=state["exit_code"],
+            stderr_logs=state["stderr_logs"],
+            n_results=3,
         )
-        context = await retrieve_context(query, n_results=3)
+        context = rag_result["rag_context"]
     except Exception as e:
         logger.error(f"RAG retrieval failed: {e}")
         context = "[Knowledge base unavailable]"
@@ -123,25 +137,17 @@ async def node_investigating(state: AgentState) -> AgentState:
     await gw.notify_state(state["incident_id"], "INVESTIGATING",
                           "Analysing crash logs with local LLM...")
 
-    prompt = f"""You are a senior Site Reliability Engineer performing a root cause analysis.
+    prompt = INVESTIGATION_PROMPT.format(
+        container_name=state["container_name"],
+        exit_code=state["exit_code"],
+        stderr_logs=state["stderr_logs"][-3000:],
+        rag_context=state["rag_context"],
+    )
 
-CONTAINER NAME : {state['container_name']}
-EXIT CODE      : {state['exit_code']}
-
-STDERR LOGS (last 100 lines):
-{state['stderr_logs'][-3000:]}
-
-KNOWLEDGE BASE CONTEXT (similar past incidents and playbooks):
-{state['rag_context']}
-
-TASK: Write a concise Root Cause Analysis (RCA) of exactly 2–3 sentences.
-- Identify the specific reason this container crashed.
-- Reference the actual error message from the logs above.
-- Do NOT suggest a fix yet. Only diagnose.
-
-ROOT CAUSE ANALYSIS:"""
-
-    rca = await call_ollama_streaming(prompt, state["incident_id"])
+    try:
+        rca = await call_ollama_streaming(prompt, state["incident_id"])
+    except LLMServiceError as err:
+        return {**state, "error": f"Root cause investigation failed: {err}"}
 
     # Persist RCA to MongoDB via gateway
     await gw.notify_rca(state["incident_id"], rca)
@@ -160,7 +166,10 @@ async def node_formulating_fix(state: AgentState) -> AgentState:
         rca_summary=state["rca_summary"],
     )
 
-    raw = await call_ollama_streaming(prompt, state["incident_id"])
+    try:
+        raw = await call_ollama_streaming(prompt, state["incident_id"])
+    except LLMServiceError as err:
+        return {**state, "error": f"Fix synthesis failed: {err}"}
 
     # Parse structured response
     command     = f"docker restart {state['container_name']}"
@@ -183,14 +192,19 @@ async def node_formulating_fix(state: AgentState) -> AgentState:
             except ValueError:
                 confidence = 50
 
-    # Safety override: if command doesn't start with an allowed prefix, force HIGH
-    is_safe = any(command.startswith(p) for p in AUTO_APPROVE_PREFIXES)
-    if not is_safe:
-        risk = "HIGH"
-
-    # Low confidence always escalates to human approval
-    if confidence < 50:
-        risk = "HIGH"
+    # Deterministic policy evaluation outside the LLM
+    from services.command_policy import evaluate_command_risk
+    eval_risk, eval_explanation = evaluate_command_risk(
+        command_str=command,
+        incident_container=state["container_name"],
+        model_risk=risk,
+        confidence=confidence,
+        stderr_logs=state.get("stderr_logs", ""),
+        exit_code=state.get("exit_code"),
+    )
+    risk = eval_risk
+    if eval_explanation and eval_risk == "HIGH":
+        explanation = f"{explanation} ({eval_explanation})" if explanation else eval_explanation
 
     await gw.notify_state(state["incident_id"], "FORMULATING_FIX",
                           f"Fix ready — risk: {risk} · confidence: {confidence}% ✓")
@@ -211,18 +225,29 @@ async def node_human_gate(state: AgentState) -> AgentState:
     await gw.notify_state(state["incident_id"], "FORMULATING_FIX",
                           "⚠ High-risk command — waiting for SRE approval...")
 
-    # Register pending BEFORE notifying (avoid race)
-    approval_store.create_pending(state["incident_id"])
+    import secrets
+    from datetime import datetime, timezone, timedelta
+    nonce = secrets.token_hex(16)
+    expires_at = (datetime.now(timezone.utc) + timedelta(seconds=300)).isoformat()
+
+    # Register pending with nonce BEFORE notifying (avoid race)
+    approval_store.create_pending(
+        state["incident_id"],
+        nonce=nonce,
+        proposed_command=state.get("proposed_fix", ""),
+    )
 
     await gw.request_approval(
         state["incident_id"],
         state["proposed_fix"],
         state["fix_explanation"],
         state["risk_level"],
+        nonce=nonce,
+        expires_at=expires_at,
     )
 
-    # Block thread until SRE acts or 5-minute timeout fires
-    result = approval_store.wait_for_approval(state["incident_id"], timeout=300)
+    # Wait in worker thread so FastAPI asyncio event loop remains non-blocking
+    result = await asyncio.to_thread(approval_store.wait_for_approval, state["incident_id"], 300)
     approval_store.cleanup(state["incident_id"])
 
     if result["action"] in ("rejected", "timeout"):
@@ -235,6 +260,31 @@ async def node_human_gate(state: AgentState) -> AgentState:
     return {**state, "approved_command": cmd}
 
 
+def _sync_execute_docker(client: docker.DockerClient, cmd_str: str, incident_container_name: str):
+    from services.command_policy import parse_docker_command
+    parsed = parse_docker_command(cmd_str, default_target=incident_container_name)
+    if not parsed.is_valid:
+        raise ValueError(f"Security policy rejected command: {parsed.error}")
+
+    container = client.containers.get(parsed.target)
+    action = parsed.verb
+    opts = parsed.options
+
+    if action == "restart":
+        container.restart(timeout=opts.get("timeout", 15))
+    elif action == "stop":
+        container.stop(timeout=opts.get("timeout", 15))
+    elif action == "start":
+        container.start()
+    elif action == "update":
+        update_kwargs = {}
+        if "memory" in opts:
+            update_kwargs["mem_limit"] = opts["memory"]
+        container.update(**update_kwargs)
+    else:
+        raise ValueError(f"Action '{action}' not in allowed list")
+
+
 async def node_executing(state: AgentState) -> AgentState:
     if not state.get("approved_command"):
         return {**state, "error": "No approved command to execute"}
@@ -245,32 +295,14 @@ async def node_executing(state: AgentState) -> AgentState:
     for attempt in range(1, max_attempts + 1):
         if attempt > 1:
             await gw.notify_state(state["incident_id"], "EXECUTING_REMEDIATION",
-                                  f"Attempt {attempt}/{max_attempts} — retrying with docker restart...")
+                                  f"Attempt {attempt}/{max_attempts} — retrying approved command: {command}...")
             await asyncio.sleep(3)
-            command = f"docker restart {state['container_name']}"  # safe fallback on retry
 
         await gw.notify_state(state["incident_id"], "EXECUTING_REMEDIATION",
                               f"Attempt {attempt}/{max_attempts}: {command}")
         try:
             client = _get_docker_client()
-            parts  = command.strip().split()
-            if len(parts) < 3 or parts[0] != "docker":
-                return {**state, "error": f"Invalid command format: {command}"}
-
-            action         = parts[1]
-            container_name = parts[2]
-            container      = client.containers.get(container_name)
-
-            if action == "restart":
-                container.restart(timeout=15)
-            elif action == "stop":
-                container.stop(timeout=15)
-                await asyncio.sleep(2)
-                container.start()
-            elif action == "start":
-                container.start()
-            else:
-                return {**state, "error": f"Action '{action}' not in allowed list"}
+            await asyncio.to_thread(_sync_execute_docker, client, command, state["container_name"])
 
             logger.info(f"Executed (attempt {attempt}): {command}")
             return state  # success — break retry loop
@@ -290,26 +322,56 @@ async def node_executing(state: AgentState) -> AgentState:
 
 
 async def node_verifying(state: AgentState) -> AgentState:
+    from services.command_policy import parse_docker_command
+    parsed = parse_docker_command(state.get("approved_command", ""), default_target=state["container_name"])
+    if parsed.verb == "stop":
+        await gw.notify_state(state["incident_id"], "VERIFYING_HEALTH",
+                              f"Verifying {state['container_name']} stopped as requested...")
+        try:
+            client = _get_docker_client()
+            container = await asyncio.to_thread(client.containers.get, state["container_name"])
+            status = getattr(container, "status", None)
+            if status in ("exited", "stopped"):
+                await gw.notify_state(state["incident_id"], "VERIFYING_HEALTH",
+                                      f"Container {state['container_name']} stopped successfully ✓")
+                return state
+        except Exception as e:
+            logger.warning(f"Stop verification: {e}")
+        return state
+
     await gw.notify_state(state["incident_id"], "VERIFYING_HEALTH",
                           f"Checking if {state['container_name']} recovered...")
 
     try:
         client = _get_docker_client()
+        consecutive_running = 0
+
         for attempt in range(1, 6):
-            await asyncio.sleep(4)
+            await asyncio.sleep(3)
             try:
-                container = client.containers.get(state["container_name"])
-                if container.status == "running":
-                    await gw.notify_state(state["incident_id"], "VERIFYING_HEALTH",
-                                          f"Container is running ✓ (check {attempt}/5)")
-                    return state
+                container = await asyncio.to_thread(client.containers.get, state["container_name"])
+                status = getattr(container, "status", None)
+                if status == "running":
+                    health_status = container.attrs.get("State", {}).get("Health", {}).get("Status")
+                    if health_status and health_status not in ("healthy", "none"):
+                        await gw.notify_state(state["incident_id"], "VERIFYING_HEALTH",
+                                              f"Container running, awaiting health check ({health_status})... ({attempt}/5)")
+                        consecutive_running = 0
+                    else:
+                        consecutive_running += 1
+                        if consecutive_running >= 2 or attempt >= 4:
+                            await gw.notify_state(state["incident_id"], "VERIFYING_HEALTH",
+                                                  f"Container is stable and running ✓ ({attempt}/5)")
+                            return state
+                else:
+                    consecutive_running = 0
             except docker.errors.NotFound:
-                pass
+                consecutive_running = 0
 
             await gw.notify_state(state["incident_id"], "VERIFYING_HEALTH",
-                                  f"Still waiting... ({attempt}/5)")
+                                  f"Waiting for stability... ({attempt}/5)")
 
-        return {**state, "error": "Container did not become healthy after 5 checks (20s)"}
+        return {**state, "error": "Container did not reach stable running state after verification window"}
 
     except Exception as e:
         return {**state, "error": f"Health verification error: {e}"}
@@ -331,6 +393,11 @@ async def node_error(state: AgentState) -> AgentState:
 
 
 # ─── Routing Functions ────────────────────────────────────────────────────────
+
+def route_after_investigate(state: AgentState) -> str:
+    if state.get("error"):
+        return "handle_error"
+    return "formulating_fix"
 
 def route_after_fix(state: AgentState) -> str:
     if state.get("error"):           return "handle_error"
@@ -368,7 +435,11 @@ def build_graph():
     g.set_entry_point("ingesting")
     g.add_edge("ingesting",          "retrieving_context")
     g.add_edge("retrieving_context", "investigating")
-    g.add_edge("investigating",      "formulating_fix")
+
+    g.add_conditional_edges("investigating", route_after_investigate, {
+        "formulating_fix": "formulating_fix",
+        "handle_error":    "handle_error",
+    })
 
     g.add_conditional_edges("formulating_fix", route_after_fix, {
         "auto_approve": "auto_approve",

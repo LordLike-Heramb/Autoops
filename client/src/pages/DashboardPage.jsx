@@ -91,52 +91,45 @@ export default function DashboardPage() {
   const [containers, setContainers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState(null);
 
   const fetchDashboardData = useCallback(async () => {
     try {
-      const [incRes, contRes] = await Promise.all([
+      const [statsRes, incRes, contRes] = await Promise.all([
+        api.get("/api/incidents/stats").catch(() => null),
         api.get("/api/incidents?limit=50"),
         api.get("/api/containers"),
       ]);
 
       const incList = incRes.data.incidents || [];
-      const total = incRes.data.total || incList.length;
-      const healed = incList.filter((i) => i.outcome === "healed").length;
-      const manual = incList.filter(
-        (i) => i.humanAction === "approved" || i.humanAction === "edited"
-      ).length;
-      const failed = incList.filter((i) => i.outcome === "failed").length;
+      if (statsRes?.data && typeof statsRes.data.total === "number") {
+        setStats(statsRes.data);
+      } else {
+        const total = incRes.data.total || incList.length;
+        const healed = incList.filter((i) => i.outcome === "healed").length;
+        const manual = incList.filter(
+          (i) => i.humanAction === "approved" || i.humanAction === "edited"
+        ).length;
+        const failed = incList.filter((i) => i.outcome === "failed").length;
 
-      const healTimes = incList
-        .filter((i) => i.durationMs && i.outcome === "healed")
-        .map((i) => i.durationMs);
-      const avg = healTimes.length
-        ? Math.round(healTimes.reduce((a, b) => a + b, 0) / healTimes.length / 1000)
-        : null;
+        const healTimes = incList
+          .filter((i) => i.durationMs && i.outcome === "healed")
+          .map((i) => i.durationMs);
+        const avg = healTimes.length
+          ? Math.round(healTimes.reduce((a, b) => a + b, 0) / healTimes.length / 1000)
+          : null;
 
-      setStats({ total, healed, manual, failed, avgHealTime: avg });
+        setStats({ total, healed, manual, failed, avgHealTime: avg });
+      }
+
       setIncidents(incList);
       setContainers(contRes.data || []);
-    } catch (_) {
-      // Fallback in mock/dev mode
-      const incList = MOCK_INCIDENTS;
-      const total = incList.length;
-      const healed = incList.filter((i) => i.outcome === "healed").length;
-      const manual = incList.filter(
-        (i) => i.humanAction === "approved" || i.humanAction === "edited"
-      ).length;
-      const failed = incList.filter((i) => i.outcome === "failed").length;
-
-      const healTimes = incList
-        .filter((i) => i.durationMs && i.outcome === "healed")
-        .map((i) => i.durationMs);
-      const avg = healTimes.length
-        ? Math.round(healTimes.reduce((a, b) => a + b, 0) / healTimes.length / 1000)
-        : null;
-
-      setStats({ total, healed, manual, failed, avgHealTime: avg });
-      setIncidents(incList);
-      setContainers(MOCK_CONTAINERS);
+      setError(null);
+    } catch (err) {
+      setError(err.response?.data?.error || (!err.response ? "Gateway is offline or unreachable" : "Failed to load dashboard metrics"));
+      setStats({ total: 0, healed: 0, manual: 0, failed: 0, avgHealTime: null });
+      setIncidents([]);
+      setContainers([]);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -160,26 +153,26 @@ export default function DashboardPage() {
   });
 
   const successRate =
-    stats.total > 0 ? Math.round((stats.healed / stats.total) * 100) : 75;
+    stats.total > 0 ? Math.round((stats.healed / stats.total) * 100) : 0;
 
   const distributionData = [
     {
       name: "Auto-Healed",
-      value: stats.total > 0 ? stats.healed : 3,
+      value: stats.healed,
       color: "#10b981",
-      percent: stats.total > 0 ? Math.round((stats.healed / stats.total) * 100) : 75,
+      percent: stats.total > 0 ? Math.round((stats.healed / stats.total) * 100) : 0,
       description: "Resolved autonomously with zero human intervention",
     },
     {
       name: "Human-Approved",
-      value: stats.total > 0 ? stats.manual : 1,
+      value: stats.manual,
       color: "#f59e0b",
-      percent: stats.total > 0 ? Math.round((stats.manual / stats.total) * 100) : 25,
+      percent: stats.total > 0 ? Math.round((stats.manual / stats.total) * 100) : 0,
       description: "Commands requiring safety verification by on-call engineer",
     },
     {
       name: "Unresolved",
-      value: stats.total > 0 ? stats.failed : 0,
+      value: stats.failed,
       color: "#f43f5e",
       percent: stats.total > 0 ? Math.round((stats.failed / stats.total) * 100) : 0,
       description: "Escalated to engineering team for manual investigation",
@@ -226,6 +219,23 @@ export default function DashboardPage() {
             </Button>
           </div>
         </div>
+
+        {error && (
+          <div className="mt-4 p-4 rounded-xl bg-destructive/10 border border-destructive/20 flex items-center justify-between text-xs text-destructive">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 text-destructive" />
+              <span>{error}</span>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={fetchDashboardData}
+              className="h-7 text-xs border-destructive/30 hover:bg-destructive/10"
+            >
+              Retry Connection
+            </Button>
+          </div>
+        )}
 
         {/* Tab Pills */}
         <div className="flex items-center gap-1.5 mt-5">

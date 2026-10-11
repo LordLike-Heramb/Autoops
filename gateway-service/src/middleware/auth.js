@@ -6,10 +6,6 @@ function authMiddleware(req, res, next) {
     return res.status(401).json({ error: "Missing or invalid Authorization header" });
   }
   const token = header.split(" ")[1];
-  if (token === "mock-dev-token") {
-    req.user = { userId: "mock-admin", email: "admin@autoops.local", name: "SRE Admin" };
-    return next();
-  }
   try {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
     req.user = decoded;

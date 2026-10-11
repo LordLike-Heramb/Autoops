@@ -11,8 +11,7 @@ if not exist ".env" (
     echo Creating .env from template...
     copy .env.example .env
     echo.
-    echo IMPORTANT: Open .env and set JWT_SECRET to any long password
-    echo Example: JWT_SECRET=autoops_rcpatel_secret_key_2026_project
+    echo IMPORTANT: Open .env and set a unique, 32+ character random JWT_SECRET and INTERNAL_SERVICE_KEY
     echo.
     notepad .env
     echo.

@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 import logging
 
 from routers import ai, health
-from services.chroma_service import init_chroma
+from rag import init_chroma
 from utils.ollama_health import wait_for_ollama
 
 logging.basicConfig(

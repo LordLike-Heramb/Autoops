@@ -12,9 +12,16 @@ export default defineConfig(({ mode }) => {
         "@": path.resolve(__dirname, "./src"),
       },
     },
-    define: {
-      "import.meta.env.ADMIN_EMAIL": JSON.stringify(env.ADMIN_EMAIL || "admin@autoops.local"),
-      "import.meta.env.ADMIN_PASSWORD": JSON.stringify(env.ADMIN_PASSWORD || "autoops123"),
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks: {
+            "vendor-react": ["react", "react-dom", "react-router-dom"],
+            "vendor-charts": ["recharts"],
+            "vendor-icons": ["lucide-react"],
+          },
+        },
+      },
     },
     server: {
       host: "0.0.0.0",

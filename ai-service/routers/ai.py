@@ -1,13 +1,28 @@
-from fastapi import APIRouter, BackgroundTasks, HTTPException
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Header, Depends, status
 from pydantic import BaseModel
 from typing import Optional
 import logging
+import os
 
 from agents.graph import run_diagnosis_graph
 from services.approval_store import approval_store
 
 logger = logging.getLogger(__name__)
-router = APIRouter()
+
+async def verify_internal_auth(x_internal_service_key: Optional[str] = Header(None)):
+    expected = os.getenv("INTERNAL_SERVICE_KEY")
+    if not expected:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="INTERNAL_SERVICE_KEY not configured on AI service",
+        )
+    if not x_internal_service_key or x_internal_service_key != expected:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Unauthorized internal service request",
+        )
+
+router = APIRouter(dependencies=[Depends(verify_internal_auth)])
 
 # ─── Request / Response Models ────────────────────────────────────────────────
 
@@ -20,6 +35,10 @@ class CrashPayload(BaseModel):
 
 class ApprovePayload(BaseModel):
     command: str
+    nonce: Optional[str] = None
+
+class RejectPayload(BaseModel):
+    nonce: Optional[str] = None
 
 # ─── Routes ───────────────────────────────────────────────────────────────────
 
@@ -41,25 +60,32 @@ async def approve(incident_id: str, payload: ApprovePayload):
     Signals the waiting LangGraph pipeline to proceed with execution.
     """
     logger.info(f"✅  SRE approved fix for incident {incident_id}: {payload.command}")
-    approval_store.approve(incident_id, payload.command)
-    return {"ok": True}
+    try:
+        approval_store.approve(incident_id, payload.command, nonce=payload.nonce)
+        return {"ok": True}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.post("/reject/{incident_id}")
-async def reject(incident_id: str):
+async def reject(incident_id: str, payload: Optional[RejectPayload] = None):
     """
     Called by the gateway when the SRE rejects the proposed fix.
     Signals the LangGraph pipeline to abort.
     """
     logger.info(f"❌  SRE rejected fix for incident {incident_id}")
-    approval_store.reject(incident_id)
-    return {"ok": True}
+    try:
+        nonce = payload.nonce if payload else None
+        approval_store.reject(incident_id, nonce=nonce)
+        return {"ok": True}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.post("/knowledge/seed")
 async def seed_knowledge(background_tasks: BackgroundTasks):
     """Seed ChromaDB with SRE playbooks and synthetic incidents."""
-    from services.chroma_service import seed_knowledge_base
+    from rag import seed_knowledge_base
     background_tasks.add_task(seed_knowledge_base)
     return {"ok": True, "message": "Seeding started in background"}
 

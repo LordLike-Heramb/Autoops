@@ -109,8 +109,8 @@ export default function LoginPage() {
           </CardContent>
 
           <CardFooter className="justify-center border-t border-border/60 py-3">
-            <p className="text-[11px] text-muted-foreground text-center font-mono">
-              Default: admin@autoops.local / autoops123
+            <p className="text-[11px] text-muted-foreground text-center">
+              Secured AutoOps Control Plane — Authorized SRE Access Only
             </p>
           </CardFooter>
         </Card>

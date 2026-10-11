@@ -8,7 +8,7 @@ services:
     container_name: autoops-mongo
     restart: unless-stopped
     ports:
-      - "27017:27017"
+      - "127.0.0.1:27018:27017"
     volumes:
       - mongo_data:/data/db
     networks:
@@ -22,11 +22,11 @@ services:
 
   # ─── ChromaDB ───────────────────────────────────────────────────────────────
   chromadb:
-    image: chromadb/chroma:0.5.0
+    image: chromadb/chroma:0.5.3
     container_name: autoops-chromadb
     restart: unless-stopped
     ports:
-      - "8001:8000"
+      - "127.0.0.1:8001:8000"
     volumes:
       - chroma_data:/chroma/chroma
     networks:
@@ -44,7 +44,7 @@ services:
     container_name: autoops-ollama
     restart: unless-stopped
     ports:
-      - "11434:11434"
+      - "127.0.0.1:11434:11434"
     volumes:
       - ollama_data:/root/.ollama
     networks:
@@ -82,7 +82,7 @@ services:
     container_name: autoops-ai-service
     restart: on-failure:5
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     env_file: .env
     environment:
       - OLLAMA_BASE_URL=http://ollama:11434
@@ -90,6 +90,7 @@ services:
       - CHROMA_PORT=8000
       - GATEWAY_SERVICE_URL=http://gateway-service:3000
       - DOCKER_HOST=tcp://host.docker.internal:2375
+      - INTERNAL_SERVICE_KEY=${INTERNAL_SERVICE_KEY}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
@@ -116,12 +117,14 @@ services:
     container_name: autoops-gateway
     restart: on-failure:5
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     env_file: .env
     environment:
+      - NODE_ENV=development
       - MONGO_URI=mongodb://mongo:27017/autoops
       - AI_SERVICE_URL=http://ai-service:8000
       - DOCKER_HOST=tcp://host.docker.internal:2375
+      - INTERNAL_SERVICE_KEY=${INTERNAL_SERVICE_KEY}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
@@ -149,7 +152,7 @@ services:
     container_name: autoops-client
     restart: unless-stopped
     ports:
-      - "5173:5173"
+      - "127.0.0.1:5173:5173"
     environment:
       - VITE_GATEWAY_URL=http://localhost:3000
     depends_on:
@@ -169,7 +172,7 @@ services:
     container_name: crashy-demo
     restart: "no"
     ports:
-      - "4000:4000"
+      - "127.0.0.1:4000:4000"
     environment:
       - PORT=4000
       - CRASH_MODE=none

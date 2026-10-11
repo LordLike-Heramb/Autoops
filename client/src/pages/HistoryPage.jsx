@@ -49,6 +49,7 @@ export default function HistoryPage() {
   const [statusFilter, setStatusFilter] = useState("");
   const [loading, setLoading] = useState(true);
   const [selectedId, setSelectedId] = useState(null);
+  const [error, setError] = useState(null);
 
   const LIMIT = 15;
 
@@ -62,23 +63,11 @@ export default function HistoryPage() {
       setIncidents(r.data.incidents || []);
       setTotal(r.data.total || 0);
       setPages(r.data.pages || 1);
+      setError(null);
     } catch (e) {
-      // Dev mode fallback
-      const base = MOCK_INCIDENTS;
-      setAllIncidents(base);
-      let filtered = base;
-      if (search) {
-        filtered = filtered.filter((i) =>
-          i.containerName.toLowerCase().includes(search.toLowerCase())
-        );
-      }
-      if (statusFilter) {
-        filtered = filtered.filter(
-          (i) => i.status === statusFilter || i.outcome === statusFilter
-        );
-      }
-      setIncidents(filtered);
-      setTotal(filtered.length);
+      setError(e.response?.data?.error || (!e.response ? "Gateway is offline or unreachable" : "Failed to load incident history"));
+      setIncidents([]);
+      setTotal(0);
       setPages(1);
     } finally {
       setLoading(false);
@@ -108,7 +97,7 @@ export default function HistoryPage() {
   }
 
   // Count calculations for each tab
-  const dataset = allIncidents.length ? allIncidents : MOCK_INCIDENTS;
+  const dataset = allIncidents;
   const counts = {
     all: dataset.length,
     healed: dataset.filter(
@@ -167,6 +156,23 @@ export default function HistoryPage() {
 
       {/* Main Content Area */}
       <div className="px-6 pb-8 space-y-6">
+        {error && (
+          <div className="p-4 rounded-xl bg-destructive/10 border border-destructive/20 flex items-center justify-between text-xs text-destructive">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 text-destructive" />
+              <span>{error}</span>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => loadIncidents()}
+              className="h-7 text-xs border-destructive/30 hover:bg-destructive/10"
+            >
+              Retry
+            </Button>
+          </div>
+        )}
+
         {/* Card 1: Remediation Velocity Timeline */}
         <div className="rounded-2xl bg-white dark:bg-card border border-slate-200/80 dark:border-border shadow-xs p-6">
           <IncidentTimeline

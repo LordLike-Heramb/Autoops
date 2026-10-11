@@ -30,15 +30,38 @@ export default function MonitorPage() {
   const [approvalRequest, setApprovalRequest] = useState(null);
   const [healedBanner,    setHealedBanner]    = useState(null);
 
-  // ─── Load containers ───────────────────────────────────────────────────────
+  const [error, setError] = useState(null);
+
+  // ─── Load containers and pending approvals ──────────────────────────────────
   useEffect(() => {
     api.get("/api/containers")
-      .then((r) => setContainers(r.data))
-      .catch(() => {
-        // Dev fallback: load mock containers when offline
-        setContainers(MOCK_CONTAINERS);
+      .then((r) => {
+        setContainers(r.data || []);
+        setError(null);
+      })
+      .catch((err) => {
+        setError(err.response?.data?.error || (!err.response ? "Gateway is offline or unreachable" : "Failed to load containers"));
+        setContainers([]);
       })
       .finally(() => setLoading(false));
+
+    // Check if any approval is currently pending in MongoDB
+    api.get("/api/incidents?status=pending_approval")
+      .then((r) => {
+        const list = r.data?.incidents || [];
+        if (list.length > 0) {
+          const item = list[0];
+          setApprovalRequest({
+            incidentId: item._id,
+            containerName: item.containerName,
+            command: item.proposedFix,
+            explanation: item.fixExplanation,
+            riskLevel: item.riskLevel,
+            expiresAt: item.expiresAt,
+          });
+        }
+      })
+      .catch(() => {});
   }, []);
 
   // ─── Socket.IO events ─────────────────────────────────────────────────────
@@ -160,8 +183,14 @@ export default function MonitorPage() {
               onClick={() => {
                 setRefreshing(true);
                 api.get("/api/containers")
-                  .then((r) => setContainers(r.data))
-                  .catch(() => setContainers(MOCK_CONTAINERS))
+                  .then((r) => {
+                    setContainers(r.data || []);
+                    setError(null);
+                  })
+                  .catch((err) => {
+                    setError(err.response?.data?.error || (!err.response ? "Gateway is offline or unreachable" : "Failed to refresh containers"));
+                    setContainers([]);
+                  })
                   .finally(() => setRefreshing(false));
               }}
               disabled={refreshing}
@@ -182,6 +211,32 @@ export default function MonitorPage() {
             </Button>
           </div>
         </div>
+
+        {error && (
+          <div className="mt-4 p-4 rounded-xl bg-destructive/10 border border-destructive/20 flex items-center justify-between text-xs text-destructive">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 text-destructive" />
+              <span>{error}</span>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setRefreshing(true);
+                api.get("/api/containers")
+                  .then((r) => {
+                    setContainers(r.data || []);
+                    setError(null);
+                  })
+                  .catch(() => {})
+                  .finally(() => setRefreshing(false));
+              }}
+              className="h-7 text-xs border-destructive/30 hover:bg-destructive/10"
+            >
+              Retry
+            </Button>
+          </div>
+        )}
 
         {/* Status Filter Pills */}
         <div className="flex items-center gap-1.5 mt-5">

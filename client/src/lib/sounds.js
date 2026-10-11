@@ -8,14 +8,38 @@ let ctx = null;
 let enabled = true;
 
 function getCtx() {
-  if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+  if (!ctx && typeof window !== "undefined") {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (AudioCtx) {
+      ctx = new AudioCtx();
+    }
+  }
+  if (ctx && ctx.state === "suspended") {
+    ctx.resume().catch(() => {});
+  }
   return ctx;
+}
+
+// Automatically resume suspended AudioContext on first user interaction
+if (typeof window !== "undefined") {
+  const unlockAudio = () => {
+    if (ctx && ctx.state === "suspended") {
+      ctx.resume().catch(() => {});
+    }
+  };
+  window.addEventListener("click", unlockAudio, { once: true, passive: true });
+  window.addEventListener("keydown", unlockAudio, { once: true, passive: true });
+  window.addEventListener("touchstart", unlockAudio, { once: true, passive: true });
 }
 
 function playTone(frequency, duration, type = "sine", volume = 0.15, delay = 0) {
   if (!enabled) return;
   try {
     const ac  = getCtx();
+    if (!ac) return;
+    if (ac.state === "suspended") {
+      ac.resume().catch(() => {});
+    }
     const osc = ac.createOscillator();
     const gain = ac.createGain();
     osc.connect(gain);

@@ -208,7 +208,7 @@ function NodeDetail({ nodeKey, nodeData, stderrLogs }) {
   return (
     <div className="mt-3 pt-3 border-t border-border/50">
       <Tabs defaultValue="thinking" className="w-full">
-        <TabsList className="grid w-full grid-cols-2 h-7 bg-secondary/60 p-0.5">
+        <TabsList className={`grid w-full ${showLogs ? "grid-cols-3" : "grid-cols-2"} h-7 bg-secondary/60 p-0.5`}>
           <TabsTrigger value="thinking" className="text-xs h-6 gap-1.5">
             <Sparkles className="w-3 h-3 text-primary" />
             <span>Reasoning</span>
@@ -591,6 +591,9 @@ export function PipelineView({
 
       if (state === "REPORTING_SUCCESS") {
         setIsDone(true);
+        if (currentKey && currentKey !== "REPORTING_SUCCESS") {
+          updateNode(currentKey, { isActive: false, isDone: true });
+        }
         setCurrentKey("REPORTING_SUCCESS");
         updateNode("REPORTING_SUCCESS", { isActive: false, isDone: true });
         setExpandedNode(null);
@@ -598,7 +601,10 @@ export function PipelineView({
       }
       if (state === "ERROR_HANDLING") {
         setIsFailed(true);
-        updateNode(currentKey, { isActive: false });
+        if (currentKey) {
+          updateNode(currentKey, { isActive: false });
+        }
+        updateNode("ERROR_HANDLING", { isActive: false, isDone: false });
         return;
       }
 

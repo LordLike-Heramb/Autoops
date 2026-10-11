@@ -1,4 +1,5 @@
 const { Server } = require("socket.io");
+const jwt = require("jsonwebtoken");
 const logger = require("../utils/logger");
 
 let io;
@@ -9,6 +10,25 @@ function initSocket(server) {
     pingTimeout:       60000,
     pingInterval:      25000,
     transports:        ["websocket", "polling"],
+  });
+
+  // Socket authentication middleware
+  io.use((socket, next) => {
+    const rawToken =
+      socket.handshake.auth?.token ||
+      (socket.handshake.headers?.authorization || "").replace(/^Bearer\s+/, "");
+
+    if (!rawToken) {
+      return next(new Error("Authentication required: token missing"));
+    }
+
+    try {
+      const decoded = jwt.verify(rawToken, process.env.JWT_SECRET);
+      socket.user = decoded;
+      return next();
+    } catch (err) {
+      return next(new Error("Authentication failed: invalid or expired token"));
+    }
   });
 
   io.on("connection", (socket) => {

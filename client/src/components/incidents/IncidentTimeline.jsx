@@ -79,8 +79,7 @@ export function IncidentTimeline({ onDataLoad }) {
         onDataLoad?.(r.data.incidents || []);
       })
       .catch(() => {
-        const chart = buildChartData(MOCK_INCIDENTS);
-        setData(chart);
+        setData([]);
       })
       .finally(() => setLoading(false));
   }, []);

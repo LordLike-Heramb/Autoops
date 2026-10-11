@@ -27,16 +27,30 @@ api.interceptors.response.use(
 let socket = null;
 
 export function getSocket() {
+  const currentToken = localStorage.getItem("token");
   if (!socket) {
     socket = io(GATEWAY_URL, {
-      auth: { token: localStorage.getItem("token") },
+      auth: { token: currentToken },
       reconnection: true,
       reconnectionDelay: 1000,
     });
     socket.on("connect", () => console.log("🔌  Socket connected:", socket.id));
     socket.on("disconnect", () => console.log("🔌  Socket disconnected"));
+  } else if (currentToken && socket.auth?.token !== currentToken) {
+    socket.auth = { token: currentToken };
+    socket.disconnect().connect();
   }
   return socket;
+}
+
+export function reconnectSocket(newToken) {
+  const token = newToken || localStorage.getItem("token");
+  if (socket) {
+    socket.auth = { token };
+    socket.disconnect().connect();
+  } else {
+    getSocket();
+  }
 }
 
 export function disconnectSocket() {

@@ -10,7 +10,8 @@ const authRoutes            = require("./routes/auth");
 const containerRoutes       = require("./routes/containers");
 const incidentRoutes        = require("./routes/incidents");
 const internalRoutes        = require("./routes/internal");
-const { authMiddleware }    = require("./middleware/auth");
+const { authMiddleware }         = require("./middleware/auth");
+const { internalAuthMiddleware } = require("./middleware/internalAuth");
 
 const app    = express();
 const server = http.createServer(app);
@@ -43,7 +44,7 @@ app.get("/api/health", (_req, res) => {
 app.use("/api/auth",       authRoutes);
 app.use("/api/containers", authMiddleware, containerRoutes);
 app.use("/api/incidents",  authMiddleware, incidentRoutes);
-app.use("/api/internal",   internalRoutes); // no JWT — called by ai-service
+app.use("/api/internal",   internalAuthMiddleware, internalRoutes);
 
 // 404 handler
 app.use((_req, res) => res.status(404).json({ error: "Route not found" }));
@@ -64,6 +65,16 @@ async function start() {
     await mongoose.connect(process.env.MONGO_URI);
     logger.success("MongoDB connected");
     await seedAdminUser();
+
+    // Clean up any stale in-flight incidents from prior crashes/restarts
+    const Incident = require("./models/Incident");
+    const cleaned = await Incident.updateMany(
+      { status: { $in: ["detecting", "diagnosing", "pending_approval", "executing", "verifying"] } },
+      { $set: { status: "failed", outcome: "manual" } }
+    );
+    if (cleaned.modifiedCount > 0) {
+      logger.info(`Cleaned up ${cleaned.modifiedCount} stale in-flight incident(s) from previous session`);
+    }
   } catch (err) {
     logger.error("MongoDB connection failed:", err.message);
     process.exit(1);

@@ -15,17 +15,26 @@ import { Input } from "../ui/input";
 import { Badge } from "../ui/badge";
 import { Progress } from "../ui/progress";
 
-const COUNTDOWN_SECONDS = 60;
+const COUNTDOWN_SECONDS = 300;
 
 export function ApproveModal({ incident, onClose }) {
-  const { incidentId, containerName, command, explanation, riskLevel } = incident;
+  const { incidentId, containerName, command, explanation, riskLevel, expiresAt } = incident;
 
   const [editMode,  setEditMode]  = useState(false);
   const [editedCmd, setEditedCmd] = useState(command);
   const [loading,   setLoading]   = useState(null); // "approve" | "reject"
-  const [countdown, setCountdown] = useState(COUNTDOWN_SECONDS);
 
-  // Countdown timer
+  const computeRemaining = () => {
+    if (expiresAt) {
+      const diffSec = Math.floor((new Date(expiresAt).getTime() - Date.now()) / 1000);
+      return Math.max(0, diffSec);
+    }
+    return COUNTDOWN_SECONDS;
+  };
+
+  const [countdown, setCountdown] = useState(computeRemaining);
+
+  // Countdown timer synchronized with server expiresAt
   useEffect(() => {
     const t = setInterval(() => {
       setCountdown((prev) => {
@@ -41,15 +50,17 @@ export function ApproveModal({ incident, onClose }) {
 
   async function handleApprove() {
     setLoading("approve");
+    const finalCommand = editedCmd && editedCmd.trim() !== command.trim() ? editedCmd.trim() : undefined;
     try {
       await api.post(`/api/incidents/${incidentId}/approve`, {
-        command: editMode ? editedCmd : undefined,
+        command: finalCommand,
       });
-      toast(`Approved remediation for ${containerName}`, "success");
+      toast(`Approved remediation for ${containerName}${finalCommand ? " (with edits)" : ""}`, "success");
       onClose();
     } catch (e) {
-      toast("Remediation command submitted (dev mode)", "success");
-      onClose();
+      const errMsg = e.response?.data?.error || e.message || "Failed to submit approval";
+      toast(errMsg, "error");
+      setLoading(null);
     }
   }
 
@@ -60,8 +71,9 @@ export function ApproveModal({ incident, onClose }) {
       toast(`Remediation rejected for ${containerName}`, "warning");
       onClose();
     } catch (e) {
-      toast("Remediation rejected (dev mode)", "warning");
-      onClose();
+      const errMsg = e.response?.data?.error || e.message || "Failed to reject remediation";
+      toast(errMsg, "error");
+      setLoading(null);
     }
   }
 
@@ -96,7 +108,11 @@ export function ApproveModal({ incident, onClose }) {
                 </div>
               </div>
               <div className="text-right">
-                <span className={`text-xs font-mono font-bold ${countdown <= 20 ? "text-rose-400 animate-pulse" : "text-muted-foreground"}`}>
+                <span
+                  aria-live="polite"
+                  aria-atomic="true"
+                  className={`text-xs font-mono font-bold ${countdown <= 20 ? "text-rose-400 animate-pulse" : "text-muted-foreground"}`}
+                >
                   {countdown}s remaining
                 </span>
               </div>

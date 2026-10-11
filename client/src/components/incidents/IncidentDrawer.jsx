@@ -27,20 +27,20 @@ import {
 export function IncidentDrawer({ incidentId, open, onClose }) {
   const [incident, setIncident] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
 
   const isOpen = open !== undefined ? open : Boolean(incidentId);
 
   useEffect(() => {
     if (incidentId) {
       setLoading(true);
+      setError(null);
       api
         .get(`/api/incidents/${incidentId}`)
         .then((r) => setIncident(r.data))
-        .catch(() => {
-          const found =
-            MOCK_INCIDENTS.find((i) => i._id === incidentId) ||
-            MOCK_INCIDENTS[0];
-          setIncident(found);
+        .catch((err) => {
+          setError(err.response?.data?.error || (!err.response ? "Gateway is offline or unreachable" : "Failed to load incident audit record"));
+          setIncident(null);
         })
         .finally(() => setLoading(false));
     }
@@ -129,8 +129,8 @@ ${incident.stderrLogs ? `<h3>📄 Crash Logs</h3><pre style="background:#f8fafc;
             <Spinner size={6} />
           </div>
         ) : !incident ? (
-          <div className="flex items-center justify-center flex-1 text-xs text-muted-foreground">
-            Incident record not found
+          <div className="flex flex-col items-center justify-center flex-1 text-xs text-muted-foreground p-6 text-center gap-2">
+            <span>{error || "Incident record not found"}</span>
           </div>
         ) : (
           <ScrollArea className="flex-1 px-6 py-5">

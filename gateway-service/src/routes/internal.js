@@ -47,22 +47,39 @@ router.post("/agent-update", async (req, res) => {
 // POST /api/internal/approval-required
 // Called when the AI has a HIGH-risk fix and needs SRE sign-off
 router.post("/approval-required", async (req, res) => {
-  const { incidentId, command, explanation, riskLevel } = req.body;
+  const { incidentId, command, explanation, riskLevel, nonce, expiresAt } = req.body;
+  const calculatedExpiresAt = expiresAt ? new Date(expiresAt) : new Date(Date.now() + 300000);
   try {
+    let containerName = "container";
     if (isRealId(incidentId)) {
-      await Incident.findByIdAndUpdate(incidentId, {
-        proposedFix:    command,
-        fixExplanation: explanation,
-        riskLevel,
-        status:         "pending_approval",
-      });
+      const updated = await Incident.findByIdAndUpdate(
+        incidentId,
+        {
+          proposedFix:    command,
+          fixExplanation: explanation,
+          riskLevel,
+          status:         "pending_approval",
+          approvalNonce:  nonce || null,
+          expiresAt:      calculatedExpiresAt,
+        },
+        { new: true }
+      );
+      if (updated) containerName = updated.containerName;
     }
-    emit("incident:approval_required", { incidentId, command, explanation, riskLevel });
-    logger.info(`Approval required for incident ${incidentId} — risk: ${riskLevel}`);
+    emit("incident:approval_required", {
+      incidentId,
+      containerName,
+      command,
+      explanation,
+      riskLevel,
+      nonce,
+      expiresAt: calculatedExpiresAt.toISOString(),
+    });
+    logger.info(`Approval required for incident ${incidentId} — risk: ${riskLevel} — expires at ${calculatedExpiresAt.toISOString()}`);
     res.json({ ok: true });
   } catch (err) {
     logger.error("approval-required error:", err.message);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: "Failed to process approval request" });
   }
 });
 
@@ -78,7 +95,7 @@ router.post("/rca-ready", async (req, res) => {
     res.json({ ok: true });
   } catch (err) {
     logger.error("rca-ready error:", err.message);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: "Failed to process RCA update" });
   }
 });
 
@@ -87,17 +104,17 @@ router.post("/incident-healed", async (req, res) => {
   const { incidentId } = req.body;
   try {
     if (!isRealId(incidentId)) {
-      emit("incident:healed", {
-        incidentId,
-        containerName: "test-container",
-        durationMs: 1000,
-        healedAt: new Date(),
-      });
-      return res.json({ ok: true });
+      return res.status(400).json({ error: "Invalid incident ID" });
     }
 
     const incident = await Incident.findById(incidentId);
     if (!incident) return res.status(404).json({ error: "Incident not found" });
+
+    // Terminal state protection: never overwrite rejected
+    if (incident.status === "rejected") {
+      logger.info(`Incident ${incidentId} is already rejected; ignoring healed callback`);
+      return res.json({ ok: true, status: "rejected" });
+    }
 
     const healedAt   = new Date();
     const durationMs = healedAt - incident.crashedAt;
@@ -120,7 +137,7 @@ router.post("/incident-healed", async (req, res) => {
     res.json({ ok: true });
   } catch (err) {
     logger.error("incident-healed error:", err.message);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: "Failed to process healed notification" });
   }
 });
 
@@ -129,6 +146,12 @@ router.post("/incident-failed", async (req, res) => {
   const { incidentId, reason } = req.body;
   try {
     if (isRealId(incidentId)) {
+      const incident = await Incident.findById(incidentId);
+      if (incident && incident.status === "rejected") {
+        logger.info(`Incident ${incidentId} is rejected; ignoring failed callback`);
+        return res.json({ ok: true, status: "rejected" });
+      }
+
       await Incident.findByIdAndUpdate(incidentId, {
         status:  "failed",
         outcome: "failed",
@@ -139,7 +162,7 @@ router.post("/incident-failed", async (req, res) => {
     res.json({ ok: true });
   } catch (err) {
     logger.error("incident-failed error:", err.message);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: "Failed to process failure notification" });
   }
 });
 
